@@ -74,6 +74,9 @@ Say plainly which part the host enforces (required checks on the stage branch an
 | Stage exit | `stage-exit`, `review` | Thermos (vendored rubrics), the kit's stack hunt |
 | A critical brief | `adlc-mode` | **arena**, **interrogate** |
 | New repository | `bootstrap` | **setup-pstack**, **create-verification-skill**, **create-formal-verification-skill** |
+| An architecture baseline, on request only | `architecture-audit` | **how**, **why**, **blast-radius** |
+| An agent cost benchmark, on request only | `create-benchmark-skill`, then the project's `benchmark` | **how**, **why** |
+| The architecture refactoring program, on request only | `refactor-architecture`, `lead`, `adlc-mode` | Autopilot-full, Refactoring, Multi-phase plan, **figure-it-out**, **architect**, **blast-radius**, **swarm**, **correct**, the principles |
 | "Update the docs" | `update-docs` | `domain-modeling`; **technical-writing**, **unslop** |
 | Board | `board` | none |
 
