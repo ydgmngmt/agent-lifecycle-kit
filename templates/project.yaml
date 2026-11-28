@@ -21,6 +21,7 @@ docs:
   verification: .claude/skills/verify-<app>/   # the project's verification skill (pstack create-verification-skill): launch, drive, flow scripts, feature map
   formal: <the project's formal verification skill (pstack create-formal-verification-skill): TLA+ models, Lean proofs; or none>
   code_map: docs/agents/code-map.md       # which module owns which concept
+  benchmark: .claude/skills/benchmark/    # the project's agent cost benchmark skill (create-benchmark-skill); run only on request
   stack_decisions: docs/stack-decisions.md   # which tool owns which capability (templates/review/stack-decisions.md)
   stack_tools: docs/stack-tools.md        # each tool's functions and documentation lookups (templates/review/stack-tools.md)
   stack_exceptions: docs/stack-exceptions.md # the deviations the owner allowed (templates/review/stack-exceptions.md)
@@ -44,6 +45,24 @@ docs:
     - <gate runbook>
     - AGENTS.md
     - CLAUDE.md
+
+architecture:                             # architecture-audit, run only on request: the DSM baseline and its toolchain
+  dir: docs/architecture/
+  command: <cmd> architecture:audit       # regenerates every deliverable; --check compares a candidate with the baseline
+
+benchmark:                                # the benchmark skill's runner and results
+  dir: benchmarks/agent-development/
+  results: benchmarks/results/
+  command: <cmd> benchmark                # one task, a suite, or a before-and-after comparison
+  budget: <token or money cap per periodic run, set by the owner>
+
+refactor:                                 # refactor-architecture, run only on request; the state files default to architecture.dir
+  budget: <tokens or money, and wall-clock, for the whole program, set by the owner>
+  # target: docs/architecture/target-architecture.md
+  # inventory: docs/architecture/entropy-inventory.md
+  # pool: docs/architecture/refactor-pool.md
+  # progress: docs/architecture/refactor-progress.md
+  # ledger: docs/architecture/refactor-ledger.json
 
 update_docs:
   log: docs/agents/docs-updates.md        # one line per "update the docs" run; the next run starts at the last
