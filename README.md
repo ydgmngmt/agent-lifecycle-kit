@@ -39,7 +39,7 @@ Bake-offs between several designs (pstack's arena and interrogate) run only for 
 /plugin install agent-lifecycle-kit@agent-lifecycle-kit
 ```
 
-**Codex and the shell:** `./install.sh` links the skills into `~/.agents/skills` and `bin/lc-*` into `~/.local/bin`; `--uninstall` removes them. Don't also link the skills into `~/.claude/skills`.
+**The commands:** `./install.sh` links `bin/lc-*` into `~/.local/bin`; `--uninstall` removes them. The kit is built for Claude Code: its skills come only from the plugin, so don't also link them into `~/.claude/skills` or `~/.agents/skills`.
 
 Install alongside it: **pstack** (`/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`), at the version `pstack.lock` pins (`lc-pstack check`), and [mattpocock-skills](https://github.com/mattpocock/skills) for `grilling` and `domain-modeling`. The build runs in Claude Code: pstack has no Codex version.
 

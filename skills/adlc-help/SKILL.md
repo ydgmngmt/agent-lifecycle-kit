@@ -5,21 +5,23 @@ description: The ADLC's help desk. Answers "how do I…", "which skill or comman
 
 # ADLC help
 
+The ADLC runs in Claude Code: the kit and pstack are Claude Code plugins.
+
 Answer the question with the row that fits: the name to type, when it fits, what it needs first, and where it comes from. For a step's detail, read the skill named and answer from it; never from memory. The diagram is [docs/adlc.svg](../../docs/adlc.svg); the map with roles and gates is the `lifecycle` skill. In a repository, `.agents/project.yaml` holds the values a skill reads; its `docs.lifecycle` page wins where it says more.
 
 With no question, print the phases table and the "I want to…" table, nothing else.
 
 ## How a name is typed
 
-| Origin | In Claude Code | Elsewhere |
-| --- | --- | --- |
-| Kit (this plugin) | `/agent-lifecycle-kit:<skill>` | Codex and the shell: `./install.sh` links them into `~/.agents/skills` |
-| pstack (Lauren Tan, Cursor; `pstack@cursor-plugins`, pinned by `pstack.lock`) | `/pstack:<skill>`; inside the ADLC most are read from `<pstack>/skills/<name>/SKILL.md` (`lc-pstack path`) as `adlc-mode` says | none: pstack has no Codex version |
-| pstack playbooks (Autopilot-full, Feature, Bug fix, Refactoring, Perf issue, Hillclimb, Multi-phase plan, Investigation, Babysit, Opening a PR, …) | not typed: `adlc-mode` opens `playbooks/<title>.md` (its own copy for Feature, Autopilot-full, Opening a PR) | |
-| Matt Pocock (`mattpocock-skills`): only `grilling` and `domain-modeling` | `/mattpocock-skills:<skill>` | |
-| Vendored in the kit (`vendor/`): Thermos audits, deslop | not typed: gate sessions and `adlc-mode` read them | |
-| The project's own (`.claude/skills/`): `verify-<app>`, the formal verification skill, `benchmark` | `/<skill>` | |
-| `lc-*` commands (kit `bin/`) | in a shell, anywhere in the repository | |
+| Origin | How |
+| --- | --- |
+| Kit (this plugin) | `/agent-lifecycle-kit:<skill>` |
+| pstack (Lauren Tan, Cursor; `pstack@cursor-plugins`, pinned by `pstack.lock`) | `/pstack:<skill>`; inside the ADLC most are read from `<pstack>/skills/<name>/SKILL.md` (`lc-pstack path`) as `adlc-mode` says |
+| pstack playbooks (Autopilot-full, Feature, Bug fix, Refactoring, Perf issue, Hillclimb, Multi-phase plan, Investigation, Babysit, Opening a PR, …) | not typed: `adlc-mode` opens `playbooks/<title>.md` (its own copy for Feature, Autopilot-full, Opening a PR) |
+| Matt Pocock (`mattpocock-skills`): only `grilling` and `domain-modeling` | `/mattpocock-skills:<skill>` |
+| Vendored in the kit (`vendor/`): Thermos audits, deslop | not typed: gate sessions and `adlc-mode` read them |
+| The project's own (`.claude/skills/`): `verify-<app>`, the formal verification skill, `benchmark` | `/<skill>` |
+| `lc-*` commands (kit `bin/`) | in a shell, anywhere in the repository (`./install.sh` puts them on the PATH) |
 
 A skill marked **on request** runs only when typed by name; the others also load when their description fits.
 
