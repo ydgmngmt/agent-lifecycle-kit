@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# The baseline tools the lifecycle expects on a machine, and which are missing (docs/tools.md).
-# Usage: lc-tools            one line per tool: ok or MISSING, with the install line
-#        lc-tools --strict   also exit 1 when a tool of an optional group is missing
-# Exit 1 when a core tool is missing. Run it in the project: bombadil is looked up in node_modules too.
+# The baseline tools the lifecycle expects on a machine, and which are missing (docs/tools.md); and the
+# enabled Claude Code plugins that inject at session start (their SessionStart hook competes with the kit's).
+# Usage: lc-tools [group]            one line per tool: ok or MISSING, with the install line; a group
+#                                    (core, tla, lean, ui, pstack, plugins) shows only that group
+#        lc-tools --strict [group]   also exit 1 when a tool of an optional group is missing or a plugin is flagged
+# Exit 1 when a core tool is missing. Run it in the project: bombadil is looked up in node_modules too, and
+# the project's .claude/settings.json and settings.local.json override ~/.claude/settings.json for plugins.
 set -uo pipefail
-strict=0; [[ ${1:-} == --strict ]] && strict=1
+strict=0; only=
+for a in "$@"; do if [[ $a == --strict ]]; then strict=1; else only=$a; fi; done
 missing_core=0; missing_opt=0
 row() { # row <group> <name> <probe command> <install hint>
+  [[ -z $only || $only == "$1" ]] || return 0
   if eval "$3" >/dev/null 2>&1; then printf '%-8s %-10s ok\n' "$1" "$2"
   else printf '%-8s %-10s MISSING  %s\n' "$1" "$2" "$4"; if [[ $1 == core ]]; then missing_core=1; else missing_opt=1; fi; fi
 }
@@ -20,6 +25,25 @@ row lean   elan     'elan --version'  'curl https://elan.lean-lang.org/elan-init
 row ui     bombadil 'bombadil --version || test -x node_modules/.bin/bombadil' 'npm install --save-dev @antithesishq/bombadil   (in the project)'
 row ui     playwright 'test -x node_modules/.bin/playwright || playwright --version' 'npm install --save-dev @playwright/test   (in the project)'
 row pstack bun      'bun --version'   'https://bun.sh   (pstack Babysit: its pull request watcher)'
+if [[ -z $only || $only == plugins ]]; then
+  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  flagged=$(node -e '
+    const { readFileSync } = require("node:fs");
+    const [home, root] = process.argv.slice(1);
+    const read = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return {}; } };
+    const enabled = Object.assign({}, ...[home + "/.claude/settings.json", root + "/.claude/settings.json", root + "/.claude/settings.local.json"].map((p) => read(p).enabledPlugins ?? {}));
+    const installed = read(home + "/.claude/plugins/installed_plugins.json").plugins ?? {};
+    for (const [name, on] of Object.entries(enabled)) {
+      if (on !== true || name.split("@")[0] === "agent-lifecycle-kit") continue;
+      const hooked = (installed[name] ?? []).some((i) => (read(i.installPath + "/hooks/hooks.json").hooks?.SessionStart ?? []).length > 0);
+      if (hooked) console.log(name);
+    }' "$HOME" "$root")
+  for p in $flagged; do
+    printf '%-8s %-10s SESSION-START  injects at session start; for this project: add "%s": false under enabledPlugins in .claude/settings.json\n' plugins "$p" "$p"
+    missing_opt=1
+  done
+  [[ -n $flagged ]] || printf '%-8s %-10s ok (none injects at session start)\n' plugins enabled
+fi
 [[ $missing_core -eq 1 ]] && exit 1
 [[ $strict -eq 1 && $missing_opt -eq 1 ]] && exit 1
 exit 0
