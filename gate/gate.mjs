@@ -69,6 +69,8 @@
 // in a row (questions, answerProblems), and never N/A or a carry. Any other
 // caller is the lead (`by` is LC_SESSION, else "lead"). Nobody records a command step's pass (the runner
 // does, from its exit), and only the spawned session records a session step's pass (the lead: N/A, carry).
+// On the ready gate, N/A and a carry are only the lead's: LC_SESSION is sessions.lead and not gate.json's
+// owner; the check fails such a record whose `by` is not sessions.lead (the runner's `if` N/A aside).
 // A session step runs on sessions.gate_model and sessions.gate_effort (opus, xhigh), never the lead's,
 // and with sessions.gate_flags (else sessions.agent_flags; {kit} is this kit's directory);
 // with sessions.gate_parallel <n>, run starts a session step only while fewer than <n> are running;
@@ -91,8 +93,9 @@ const IDLE = 60_000; // a started session whose window shows nothing new for thi
 
 export const GATES = {
   pr: { block: 'gate_pr', mode: 'gate_pr_mode', into: 'default', current: (repo, head, { conf }) => prCurrent(repo, head, { conf }) },
-  ready: { block: 'gate_ready', mode: 'gate_ready_mode', into: 'stage', current: (repo, head, { baseBranch }) => readyCurrent(repo, head, baseBranch), verdict: true },
+  ready: { block: 'gate_ready', mode: 'gate_ready_mode', into: 'stage', current: (repo, head, { baseBranch }) => readyCurrent(repo, head, baseBranch), verdict: true, leadOnly: true },
 };
+const leadRule = (conf, gate) => (GATES[gate]?.leadOnly ? { gate, lead: conf['sessions.lead'] || '' } : {});
 
 export class GateError extends Error {}
 export const die = (msg) => {
@@ -153,7 +156,7 @@ export function parseSteps(conf, gate) {
 // Problems with a gate's records for candidate `sha`, one line per step; none means the gate holds.
 // `records` maps a step id to its record; `current(recordSha, step)` says whether a record's commit
 // counts for the candidate (exact match, or the PR gate's rule, prCurrent).
-export function check(steps, records, sha, current = (s) => s === sha) {
+export function check(steps, records, sha, current = (s) => s === sha, rule = {}) {
   const problems = [];
   for (const s of steps) {
     const r = records[s.id];
@@ -165,6 +168,7 @@ export function check(steps, records, sha, current = (s) => s === sha) {
     else if (r.status === 'na' && !r.reason?.trim()) problems.push(`${s.id}: N/A without a reason`);
     else if (r.status === 'na' && who) problems.push(`${s.id}: N/A recorded by ${who}; only the lead may`);
     else if (r.carried && who) problems.push(`${s.id}: carried by ${who}; only the lead may`);
+    else if ('lead' in rule && (r.status === 'na' || r.carried) && !(r.by === 'lc-gate' && s.if && !r.carried) && (!rule.lead || r.by !== rule.lead)) problems.push(`${s.id}: ${r.carried ? 'carried' : 'N/A recorded'} by ${r.by}; on the ${rule.gate} gate only the lead (sessions.lead ${rule.lead || 'unset'}) may`);
     else if (r.carried && !r.reason?.trim()) problems.push(`${s.id}: carried without a reason`);
   }
   return problems;
@@ -373,6 +377,15 @@ function record(repo, [gate, id, step, status], flags) {
       if (status === 'pass' && failing.length) die(`${failing.map(([n]) => `Q${n}`).join(', ')} ${failing.length > 1 ? 'are' : 'is'} ${word(failing[0][1])}: record fail`);
     }
   }
+  if (GATES[gate].leadOnly && (status === 'na' || flags.carry)) {
+    const lead = g.cfg.conf['sessions.lead'];
+    const me = process.env.LC_SESSION;
+    const only = `on the ${gate} gate only the lead (sessions.lead ${lead}) records N/A or a carry`;
+    if (!lead) die(`on the ${gate} gate only the lead records N/A or a carry, and sessions.lead is unset in .agents/project.yaml`);
+    if (!me) die(`LC_SESSION is unset: ${only}`);
+    if (me === g.state.owner) die(`${me} is the owner of this gate: ${only}`);
+    if (me !== lead) die(`${me} is not sessions.lead: ${only}`);
+  }
   const old = g.records[step];
   let evidence = flags.evidence ?? '';
   // A command step's pass is its exit at the candidate, so only the runner records it (a carry would
@@ -470,7 +483,7 @@ function status(repo, [gate, id], flags) {
   const g = load(repo, gate, id);
   const sha = candidateOf(g, flags);
   const current = currentFor(g, sha);
-  const problems = check(g.steps, g.records, sha, current);
+  const problems = check(g.steps, g.records, sha, current, leadRule(g.cfg.conf, gate));
   if (flags.trailer && problems.length) {
     console.error(`lc-gate: ${gate} ${id} does not hold at ${sha.slice(0, 12)}:\n  ${problems.join('\n  ')}`);
     return 1;
@@ -500,7 +513,7 @@ function status(repo, [gate, id], flags) {
 function checkGate(repo, [gate, id], flags) {
   const g = load(repo, gate, id);
   const sha = candidateOf(g, flags);
-  const problems = check(g.steps, g.records, sha, currentFor(g, sha));
+  const problems = check(g.steps, g.records, sha, currentFor(g, sha), leadRule(g.cfg.conf, gate));
   if (problems.length) {
     console.error(`lc-gate: ${gate} ${id} at ${sha.slice(0, 12)} does not hold:\n  ${problems.join('\n  ')}`);
     return 1;
@@ -706,7 +719,7 @@ async function walk(repo, [gate, idArg], flags) {
     above &&= Boolean(r);
   }
   const records = readRecords(g.dir);
-  const problems = check(g.steps, records, sha, current);
+  const problems = check(g.steps, records, sha, current, leadRule(g.cfg.conf, gate));
   console.log(
     !problems.length ? `every step holds: ${gate === 'pr' ? `lc-gate merge pr ${id}` : mergeCommand(g.cfg, id, sha)}`
     : `${problems.length} step(s) not done; rerun lc-gate run${ctx.inflight ? ', or wait with --wait' : ''}`,
@@ -738,7 +751,7 @@ function verdict(v) {
   const records = readRecords(v.dir);
   const at = (s) => (records[s.id] && v.current(records[s.id].sha, s) ? records[s.id] : null);
   const failed = v.steps.some((s) => at(s)?.status === 'fail');
-  if (!failed && check(v.steps, records, v.sha, v.current).length) return;
+  if (!failed && check(v.steps, records, v.sha, v.current, leadRule(v.cfg.conf, v.gate)).length) return;
   const notes = v.steps.some((s) => {
     const f = join(v.dir, 'findings', `${s.id}.md`);
     return s.kind === 'session' && at(s) && existsSync(f) && [...answerRows(readFileSync(f, 'utf8')).values()].some((c) => /^(p3|comment)\b/i.test(c[4] ?? ''));
@@ -1088,7 +1101,7 @@ export function gateRows(repo) {
       id: st.id,
       candidate: st.candidate,
       at: Math.max(statSync(join(dir, 'gate.json')).mtimeMs, ...Object.keys(records).map((k) => Date.parse(records[k].at) || 0)),
-      problems: check(steps, records, st.candidate ?? '').length,
+      problems: check(steps, records, st.candidate ?? '', undefined, leadRule(cfg.conf, st.gate)).length,
       steps: steps.map((s) => {
         const r = records[s.id];
         return { id: s.id, kind: s.kind, status: !r ? 'open' : r.sha !== st.candidate ? 'stale' : r.status, carried: Boolean(r?.carried), by: r?.by ?? '', reason: r?.reason ?? '' };
@@ -1291,7 +1304,7 @@ function hook(_repo, _pos, _flags, stdin = readFileSync(0, 'utf8')) {
       }
       const id = branchId(branch);
       const { mode } = gate;
-      const missing = check(gate.steps, readRecords(gateDir(cfg, gate.name, id)), head, GATES[gate.name].current(repo, head, { conf: cfg.conf, baseBranch: into }));
+      const missing = check(gate.steps, readRecords(gateDir(cfg, gate.name, id)), head, GATES[gate.name].current(repo, head, { conf: cfg.conf, baseBranch: into }), leadRule(cfg.conf, gate.name));
       if (gate.name === 'ready') missing.push(...flagProblems(cfg, p.flags, head));
       if (!missing.length) continue;
       const what = gate.name === 'pr'

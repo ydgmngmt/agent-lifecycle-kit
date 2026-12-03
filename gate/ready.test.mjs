@@ -177,3 +177,31 @@ test('a session step runs on its on <model>/<effort>; on is refused on other kin
   assert.throws(() => parseSteps(parseProject('gate_ready:\n  p: command profiles.pr\n'), 'ready'), /names no profiles\.pr/);
   assert.deepEqual(parseSteps(parseProject('profiles:\n  pr: pnpm verify:pr\ngate_ready:\n  p: command profiles.pr\n'), 'ready'), [{ id: 'p', kind: 'command', arg: 'pnpm verify:pr', if: null }]);
 });
+
+test('on the ready gate only sessions.lead records N/A or a carry: the owner is refused, a forged owner record fails check and the hook', () => {
+  const lead = READY.replace('gate_ready_mode: enforce', 'gate_ready_mode: enforce\nsessions:\n  lead: lead-1');
+  const f = fixture(lead);
+  const head = f.sh('git rev-parse HEAD');
+  f.view(head);
+  mkdirSync(f.dir, { recursive: true });
+  writeFileSync(join(f.dir, 'gate.json'), JSON.stringify({ gate: 'ready', id: 'feat', candidate: head, baseBranch: 'stage/s1', owner: 'owner-1' }));
+  f.record('profile', 'pass');
+  const na = (env, lane) => f.lc(env, 'record', 'ready', 'feat', lane, 'na', '--reason', 'skip', '--candidate', 'HEAD');
+  for (const lane of ['run-lane', 'audit-lane']) {
+    const r = na({ LC_SESSION: 'owner-1' }, lane);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /owner-1 is the owner of this gate: on the ready gate only the lead \(sessions\.lead lead-1\) records N\/A or a carry/);
+  }
+  assert.match(na({ LC_SESSION: '' }, 'run-lane').stderr, /LC_SESSION is unset/);
+  assert.match(fixture(READY).lc({ LC_SESSION: 'lead-1' }, 'record', 'ready', 'feat', 'run-lane', 'na', '--reason', 'skip', '--candidate', 'HEAD').stderr, /sessions\.lead is unset/);
+  for (const lane of ['run-lane', 'audit-lane']) writeFileSync(join(f.dir, 'records', `${lane}.json`), JSON.stringify({ step: lane, status: 'na', sha: head, evidence: '', by: 'owner-1', at: new Date().toISOString(), reason: 'skip' }));
+  const forged = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.equal(forged.status, 1);
+  assert.match(forged.stderr, /run-lane: N\/A recorded by owner-1; on the ready gate only the lead \(sessions\.lead lead-1\) may/);
+  assert.equal(f.hook(merge(`gh pr merge 7 --merge --match-head-commit ${head}`)).status, 2);
+  for (const lane of ['run-lane', 'audit-lane']) assert.equal(na({ LC_SESSION: 'lead-1' }, lane).status, 0);
+  const held = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.equal(held.status, 0, held.stderr);
+  const ok = f.hook(merge(`gh pr merge 7 --merge --match-head-commit ${head}`));
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
