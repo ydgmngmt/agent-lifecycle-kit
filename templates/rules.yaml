@@ -10,7 +10,7 @@
 # correct skill) uses the real mistake as its red example, and points `decision` at its row in
 # the rule table of the agent instruction file.
 #
-# Five starter rules: uncomment one, point it at your decision and your paths, run selftest.
+# Six starter rules: uncomment one, point it at your decision and your paths, run selftest.
 rules:
 #   - id: http-client-owned
 #     decision: docs/decisions/0001-http-client.md
@@ -54,3 +54,12 @@ rules:
 #     except: ["**/node_modules/**", "**/.venv/**"]
 #     red: { file: src/orders/total.py, text: "total = sum(lines)  # retry once, the API is flaky" }
 #     green: { file: src/orders/total.py, text: "import os  # noqa: F401" }
+#   - id: no-double-cast
+#     decision: AGENTS.md#rules
+#     message: Do not bridge incompatible types with `as unknown as`; fix the contract, port, or return type instead.
+#     kind: text
+#     pattern: '\bas\s+unknown\s+as\b'
+#     paths: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+#     except: ["**/*.d.ts", "**/node_modules/**", "**/dist/**", "**/tests/**"]
+#     red: { file: src/orders/load.ts, text: "const order = raw as unknown as Order;" }
+#     green: { file: src/orders/load.ts, text: "const order = parseOrder(raw);" }

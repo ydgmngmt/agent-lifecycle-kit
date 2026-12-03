@@ -239,17 +239,18 @@ test('a mode that is not off, observe or enforce is an error', () => {
   assert.match(r.lc(['enforcement']).stdout + r.lc(['enforcement']).stderr, /gate_pr_mode is "observe two"/);
 });
 
-test('the project template: gate_pr is the stage exit, scripts before the three review sessions', async () => {
+test('the project template: gate_pr is the stage exit, fast checks before review sessions and regression last', async () => {
   const { parseProject } = await import('../board/config.mjs');
   const { parseSteps } = await import('./gate.mjs');
   const conf = parseProject(readFileSync(join(KIT, 'templates/project.yaml'), 'utf8'));
   assert.equal(conf.gate_pr_mode, 'enforce');
   const pr = parseSteps(conf, 'pr');
   assert.deepEqual(pr.find((s) => s.id === 'ci'), { id: 'ci', kind: 'checks', arg: '', if: null });
-  assert.deepEqual(pr.map((s) => s.id), ['ci', 'rules', 'regression', 'acceptance', 'thermo-review', 'thermo-quality', 'stack']);
+  assert.deepEqual(pr.map((s) => s.id), ['ci', 'rules', 'acceptance', 'thermo-review', 'thermo-quality', 'stack', 'regression']);
   const sessions = pr.filter((s) => s.kind === 'session');
   assert.deepEqual(sessions.map((s) => s.arg), ['docs/review/thermo-review.md', 'docs/review/thermo-quality.md', 'docs/review/stack-hunt.md']);
   for (const s of sessions) assert.deepEqual(s.after, ['ci', 'acceptance']);
+  assert.deepEqual(pr.find((s) => s.id === 'regression')?.after, ['ci', 'acceptance', 'thermo-review', 'thermo-quality', 'stack']);
   assert.ok(!existsSync(join(KIT, 'templates/ci/pipeline-passed.mjs')));
   assert.equal(conf['ci.required_checks'], 'verify-pr pr-body');
   assert.equal(conf['sessions.gate_effort'], 'high');
