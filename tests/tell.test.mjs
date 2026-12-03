@@ -109,12 +109,21 @@ for (const [name, line] of [
   });
 }
 
-test('a placeholder that stays after Escape is not unsent text: the message is typed', () => {
+test('a receiver still in a subagent view after one Escape is refused, nothing typed; the lead keeps it in its inbox', () => {
   const f = fixture();
-  f.windows('@5\timpl-2\n');
+  f.windows('@5\timpl-2\n@3\torch\n');
   f.pane(box(prompt('● main')));
-  assert.equal(f.tell('impl-2', 'x').status, 0);
-  assert.match(f.calls(), /send-keys -t @5 -l from impl: x/);
+  const r = f.tell('impl-2', 'x');
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /still in a subagent view/);
+  assert.equal(f.calls().match(/Escape/g).length, 1);
+  assert.doesNotMatch(f.calls(), /send-keys -t @5 -l/);
+  assert.match(f.log(), /\timpl-2\tx\trefused: impl-2 is still in a subagent view/);
+  const l = f.tell('lead', 'PR feat holds');
+  assert.equal(l.status, 0, l.stderr);
+  assert.match(l.stdout, /kept in the lead's inbox/);
+  assert.doesNotMatch(f.calls(), /send-keys -t @3 -l/);
+  assert.match(f.log(), /\timpl\torch\tPR feat holds\tinbox$/m);
 });
 
 test('3 Dec: real typed text in a receiver still refuses, with no Escape and nothing typed', () => {

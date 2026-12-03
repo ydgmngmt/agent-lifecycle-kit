@@ -3,7 +3,8 @@
 # else .agents/tell.log) and typed into the receiver's tmux window as a message. `lead` is the session
 # named in sessions.lead. The sender is LC_SESSION, else sessions.lead, else "lead".
 # A tell to the lead never refuses: it is kept in the lead's inbox (tell.log) and typed only when the
-# lead's window is there with a clear input line. `lc-tell inbox` prints the lines told to the lead since
+# lead's window is there with a clear input line. A receiver in a subagent view or the agent picker gets one
+# Escape; if it still shows the view, nothing is typed (the lead's line stays in its inbox). `lc-tell inbox` prints the lines told to the lead since
 # the last call; --wait blocks until there is one (LC_TELL_WAIT seconds, default 1500): the lead's one watch.
 # Usage: lc-tell <session|lead> "<line>"   (tmux session: LC_TMUX_SESSION, else the project file of $PWD)
 #        lc-tell inbox [--wait]
@@ -66,6 +67,7 @@ view='^[[:space:]]*(Message @[^[:space:]]*|● [^[:space:]]+)[[:space:]]*$'
 raw=$(prompt)
 if [[ $(shown <<<"$raw") =~ $view ]]; then
   timeout 10 tmux send-keys -t "$id" Escape; sleep 0.5; raw=$(prompt)
+  [[ $(shown <<<"$raw") =~ $view ]] && $untold "$to is still in a subagent view after one Escape"
 fi
 input=$(typed <<<"$raw")
 [[ -z ${input//[[:space:]]/} || $input =~ $view ]] || $untold "$to has unsent text in its input line (${input# })"
