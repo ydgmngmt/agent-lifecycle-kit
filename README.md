@@ -23,7 +23,7 @@ One real product was built by agents that had a plan, an architecture and writte
 | --- | --- | --- |
 | Plan | The owner and an agent turn requirements into stages, each with acceptance criteria. The lead splits a stage into pull requests. | "Done" is written down before any code. |
 | Build | pstack's autopilot: one owner session per pull request, which picks the playbook that fits (feature, bug fix, refactoring) and delegates the code. | One job per session, and one way of working that is maintained upstream. |
-| PR exit | The host's required checks, then a swarm of verifiers that wrote none of the code. The owner session merges only what both cleared. | An agent cannot call its own work good. |
+| PR exit | The host's required checks, then a swarm of verifiers that wrote none of the code, started by `lc-ready`. The owner session merges only what both cleared; a hook refuses anything else. | An agent cannot call its own work good. |
 | Nightly | The full test run on the default branch. | Slow checks still run without holding up every change. |
 | Stage exit | Scripts first, then the Thermos audits and the stack review on the whole stage. Each step leaves a record tied to the commit; no record, no merge. | Some defects only show where changes meet, and structure is judged best across a whole stage. |
 | Corrections | Every correction (a failed verdict, a review finding, the owner's word) is fixed and then made impossible: architecture, types, a rule whose error names the fix, a test. New code carries no comments. | The codebase is the largest input an agent reads, so it has to hold the rules itself. |
@@ -49,7 +49,7 @@ Install alongside it: **pstack** (`/plugin marketplace add cursor/plugins`, `/pl
 2. **`lc-gate enforcement`**: one line per gate step and layer, saying who records it, what refuses without it, and whether that is actually on. `--strict` exits 1 when a configured layer is off.
 3. **`lc-gate protect`**: prints the branch protection for `ci.required_checks`; `--yes` applies it; `--branch` does the same for a stage branch. It only ever adds.
 
-Per stage: the lead plans, cuts the stage branch and starts an owner session per pull request (`lc-spawn`); owner sessions merge into the stage branch after their verdict; `lc-gate run pr <stage branch> --wait` walks the stage exit (follow-up reviews start by themselves), and `lc-gate merge pr <stage branch>` merges it. Between sessions: `lc-tell`, `lc-log`, `lc-park`. The full list is in [Enforcement](docs/enforcement.md#the-commands).
+Per stage: the lead plans, cuts the stage branch and starts an owner session per pull request (`lc-kickoff`, `lc-spawn`); owner sessions report code-ready with `lc-ready` and merge into the stage branch after its verdict; `lc-gate run pr <stage branch> --wait` walks the stage exit (follow-up reviews start by themselves), and `lc-gate merge pr <stage branch>` merges it. Between sessions: `lc-tell`, `lc-log`, `lc-park`, `lc-lane`. The full list is in [Enforcement](docs/enforcement.md#the-commands).
 
 **Mechanical rules.** What the project decided and a diff can break exactly (who may import a package, which dependencies are allowed, words or files that may not appear) becomes a rule in `.agents/rules.yaml`. Each rule names its written decision and is proved on a red and a green example; `lc-rules check` fails a finding beyond the baseline, and CI judges each change by the base commit's rules. The bootstrap writes the first ones; the stage exit proposes more from findings the reviews keep raising, and the owner decides.
 
@@ -58,10 +58,9 @@ Per stage: the lead plans, cuts the stage branch and starts an owner session per
 | Strength | Who | What it refuses |
 | --- | --- | --- |
 | Host refuses | Branch protection set by `lc-gate protect`, on the default branch and each stage branch | A merge while a required check is red or missing, a push to either branch, administrators skipping either |
-| Local hook refuses | The plugin hook | A merge into the default branch without the stage exit's records |
+| Local hook refuses | The plugin hook | A merge into the default branch without the stage exit's records; into a stage branch without the ready gate's records, or by another command than `merge.pr`; a subagent started without the `worker.md` line |
 | Independent record | The runner, a CI run, the host's checks or a separate session | A step its author wants to mark done on their own word |
 | Owner reads | The owner, in a pull request of its own, for the files in `protected_files` | A change loosening the rules that judge it; CI judges each change by the base branch's copy |
-| The playbook's rule | The lead and the owner session, by pstack's autopilot | A merge into a stage branch without the swarm's verdict. No hook reads the verdict |
 | Author's own word | Nobody: never a gate step | Nothing; `lc-gate enforcement` flags it |
 
 ## What still escapes

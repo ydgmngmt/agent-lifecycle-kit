@@ -15,7 +15,7 @@ A **stage** is one phase of the roadmap, built on its own branch (`stage.branch`
 
 1. **Plan:** requirements → stories → stages (`docs.roadmap`), then the stage's acceptance criteria (`shape-product`). The lead splits the stage into pull requests with pstack's Multi-phase plan playbook (`lead`).
 2. **Build:** pstack's Autopilot-full, through `adlc-mode`. One owner session per pull request, on a branch off the stage branch; it picks the playbook that fits (Feature, Bug fix, Refactoring, Perf issue) and delegates the code to its own subagents.
-3. **PR exit**, per pull request: the host's required checks (`ci.required_checks`: tests, rules, the flow scripts covering the diff, the formal check where the project has one), then the lead's swarm of verifiers that wrote none of the code. The PR owner merges into the stage branch only what both cleared.
+3. **PR exit**, per pull request: the host's required checks (`ci.required_checks`: tests, rules, the flow scripts covering the diff, the formal check where the project has one), then the swarm's two lane sessions, which wrote none of the code, started by the owner's `lc-ready` (`gate_ready`). The PR owner merges into the stage branch only what both cleared; the kit's hook refuses anything else.
 4. **Nightly on the default branch:** `profiles.nightly`, green and on time.
 5. **Stage exit**, once the plan's pull requests have merged: the gate on the stage branch's pull request into the default branch (`stage-exit`). Then the docs sweep (`update-docs`) and the next stage.
 
@@ -43,14 +43,14 @@ Terms:
 - **Follow-up review:** any later one, scoped to the change since. It starts by itself.
 - **Holds:** a record still counts for a new head by rule (a clean merge of the default branch; a command's `if` paths untouched).
 - **Carry:** the lead's manual act of keeping a record for a new head, with a reason.
-- **Verdict:** the swarm's `PASS`, `PASS+NOTES` or `FAIL` on a pull request into the stage branch, posted as a comment with the commit it covers.
+- **Verdict:** the swarm's `PASS`, `PASS+NOTES` or `FAIL` on a pull request into the stage branch, posted by the runner as a comment with the commit it covers.
 
 ## Roles
 
 - **Owner:** a person. Decides product meaning, scope, access, spend and authority; agrees each stage's acceptance criteria; approves `owner_approval` changes; confirms a brief marked `rigor: critical`.
-- **Lead:** one session per stage (`sessions.lead`), the root of Autopilot-full. Plans, starts owner sessions, runs the swarm and owns its verdicts, runs the stage exit, keeps the running log and the board.
+- **Lead:** one session per stage (`sessions.lead`), the root of Autopilot-full. Plans, starts owner sessions, owns the swarm's verdicts, runs the stage exit, keeps the running log and the board.
 - **PR owner:** one session per pull request, from build to merge.
-- **Verifiers:** the lead's subagents, per pull request; they wrote none of its code.
+- **Verifiers:** the ready gate's lane sessions, per pull request; they wrote none of its code.
 - **Gate sessions:** each started by `lc-gate run` with one question file.
 - **Board keeper:** a cheap session that keeps the board true (`board`).
 
@@ -58,7 +58,7 @@ Owner sessions reach the lead with `lc-tell lead`. Anything changing scope, a pr
 
 ## What enforces what
 
-Say plainly which part the host enforces (required checks on the stage branch and the default branch) and which holds by a hook and its records (the stage exit); check `ci.enforcement` and `lc-gate enforcement` first. The swarm's verdict is the playbook's rule, kept by the lead and the owner session: no hook reads it. A record shows a step ran, not that its result is right.
+Say plainly which part the host enforces (required checks on the stage branch and the default branch) and which holds by a hook and its records (the stage exit, the ready gate); check `ci.enforcement` and `lc-gate enforcement` first. A record shows a step ran, not that its result is right.
 
 ## Which skill fires when
 

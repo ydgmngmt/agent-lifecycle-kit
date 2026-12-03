@@ -90,8 +90,7 @@ stage:
   plans: <handoff_dir>/plans/             # one plan file per stage (pstack multi-phase-plan): each PR section is its PR owner's scope
 
 # The stage exit's steps (lc-gate): the gate on the stage branch's pull request into the default
-# branch. A pull request into a stage branch has no steps here: the host's required checks and its
-# swarm verdict (the adlc-mode skill, Autopilot-full) land it. One line per step, in the order they run:
+# branch (a pull request into a stage branch has gate_ready, below). One line per step, in the order they run:
 #   <step>: <kind> <argument> [if <paths key>] [after <step>[,<step>]]
 # kind: command (the runner runs it) · workflow (a CI workflow file, dispatched with -f candidate=<sha>)
 #       · checks (no argument: the host's ci.required_checks on the exact commit) · session (a spawned
@@ -122,7 +121,18 @@ gate_pr:
   stack: session docs/review/stack-hunt.md if mechanism after ci,acceptance          # a chosen tool rebuilt under another name
   regression: workflow <stage workflow file> if code after ci,acceptance,thermo-review,thermo-quality,stack   # the full regression and integration run, once reviews pass on the candidate
 
+# The PR exit: a pull request into the stage branch. lc-ready walks it at the head; the merge hook
+# refuses a merge into the stage branch while these records do not hold, or by another command than merge.pr.
+# `on <model>/<effort>` sets a session step's model; `profiles.<name>` runs that profile.
+gate_ready_mode: enforce
+gate_ready:
+  profile: command profiles.pr                                                      # lc-ready's stamp: the pr profile at the head
+  rules: command lc-rules check --base $LC_GATE_BASE
+  run-lane: session docs/review/run-lane.md on sonnet/medium after profile,rules   # the swarm's run lane, on the swarm workers model
+  audit-lane: session docs/review/audit-lane.md on opus/high after profile,rules   # the swarm's audit lane, one step above the build
+
 merge:
+  pr: gh pr merge {pr} --squash --match-head-commit {sha}   # a PR into the stage branch: exactly these flags (the hook); lc-kickoff copies it
   command: lc-gate merge pr <stage branch>   # updates a behind branch, waits for the checks on the new head, requires every record
   who: lead
 
@@ -133,7 +143,8 @@ protected_files: [.agents/project.yaml, .agents/rules.yaml, .agents/rules-baseli
 pinned_files: []                          # change only when a plan schedules it
 
 lanes:
-  list: []                                # stack lanes for sessions; one per checkout
+  list: []                                # stack lanes for sessions; lc-lane grants them
+  ports: <the ports a lane's stack binds, {lane} for its number, e.g. 5{lane}432 3{lane}000>   # lc-lane checks them before a grant
   ci: <lane reserved for CI, if any>
   up: <command to bring a stack up on a lane>
 

@@ -32,8 +32,8 @@ A skill marked **on request** runs only when typed by name; the others also load
 | 0 | New repository ready | anyone | `bootstrap` | pstack **setup-pstack**, **create-verification-skill**, **create-formal-verification-skill** | `lc-tools`, `lc-gate enforcement`, `lc-gate protect`, `lc-rules selftest` |
 | 1 | Product scope, stages, acceptance criteria | owner with a session | `shape-product` | Pocock `grilling`, `domain-modeling`; pstack Investigation, **how**, **why** | `lc-criteria` |
 | 2 | Split a stage into pull requests | lead | `lead` | pstack Multi-phase plan, Prototype, **architect** | `lc-board ask` for the owner's go |
-| 3 | Build, one session per pull request | PR owner | `adlc-mode` | pstack Feature, Bug fix, Refactoring, Perf issue, Opening a PR; **architect**, **statechart**, **tdd**, **no-comments**, the principles; deslop (vendored) | `lc-spawn`, `lc-tell lead`, `lc-park` |
-| 4 | PR exit: required checks, then the swarm's verdict | host, lead | `lead`, `adlc-mode` | pstack Autopilot-full, **swarm**, Babysit | `lc-rules check`, the project's `verify:pr` |
+| 3 | Build, one session per pull request | PR owner | `adlc-mode` | pstack Feature, Bug fix, Refactoring, Perf issue, Opening a PR; **architect**, **statechart**, **tdd**, **no-comments**, the principles; deslop (vendored) | `lc-kickoff`, `lc-spawn`, `lc-ready`, `lc-lane`, `lc-tell lead`, `lc-park` |
+| 4 | PR exit: required checks, then the swarm's verdict | host, the ready gate's lanes | `lead`, `adlc-mode` | pstack Autopilot-full, **swarm**, Babysit | `lc-ready`, `lc-gate status ready <branch>` |
 | 5 | Nightly on the default branch | CI | none | none | the project's `verify:nightly` |
 | 6 | Stage exit into the default branch | lead, gate sessions | `stage-exit`, `review` | Thermos audits (vendored), the kit's stack hunt | `lc-gate run pr <branch> --wait`, `status`, `check`, `merge` |
 | 7 | Docs sweep | lead | `update-docs` | Pocock `domain-modeling`; pstack **technical-writing**, **unslop** | |
@@ -52,7 +52,10 @@ On request, outside the phase order: `architecture-audit` → `create-benchmark-
 | Decide a product rule or a stage's criteria | `/agent-lifecycle-kit:shape-product` | |
 | Plan and lead a stage | `/agent-lifecycle-kit:lead` | agreed criteria |
 | Build or fix one pull request myself | `/agent-lifecycle-kit:adlc-mode` | a kickoff, or the goal in one line |
-| Start a PR owner session | `lc-spawn <name> <worktree> <kickoff file>` | a kickoff from `templates/kickoff.md` |
+| Start a PR owner session | `lc-kickoff <name> <plan>#<pr id>`, then `lc-spawn <name> <worktree> <kickoff file>` | the plan section |
+| Report code-ready, start the swarm | `lc-ready` | a ready PR into the stage branch, the design receipt |
+| Take or free a stack lane | `lc-lane request <me>`, `lc-lane release <me>`, `lc-lane status` | `lanes.list`, `lanes.ports` |
+| Read what was told to the lead | `lc-tell inbox [--wait]` | |
 | Talk to a session | `lc-tell <session\|lead> "<line>"`; watch them with `lc-view`; stop with `lc-close` | |
 | Park and resume a waiting session | `lc-park <name> --resume "<point>"`, `lc-park resume <name>` | |
 | Ask the owner, show a status | `/agent-lifecycle-kit:board`, `lc-board ask …`, `lc-board start` | |
@@ -95,14 +98,17 @@ On request, outside the phase order: `architecture-audit` → `create-benchmark-
 
 | Command | What |
 | --- | --- |
+| `lc-kickoff <name> <plan>#<pr id>` | write a PR owner's kickoff and make its worktree |
 | `lc-spawn <name> <workdir> <brief>` | start a full session in its own tmux window and tab |
+| `lc-ready` | report code-ready: checks the PR and the design receipt, walks the ready gate |
+| `lc-lane` | stack lanes: `request`, `release`, `status` |
 | `lc-close <name>…` | close sessions |
 | `lc-view` | the sessions and their state |
-| `lc-tell <session\|lead> "<line>"` | one line into a session, logged |
+| `lc-tell <session\|lead> "<line>"` | one line into a session, logged; `inbox` reads the lead's |
 | `lc-log "<line>"` | one line in the running log |
 | `lc-park` | park a waiting session; `resume` restarts it |
 | `lc-board` | the owner's page and its setters (`start`, `ask`, `answers`, `outcome`, `criterion`, …) |
-| `lc-gate` | the stage exit: `run`, `status`, `check`, `record`, `merge`, `tally`, `enforcement`, `protect`, `questions`, `hook` |
+| `lc-gate` | the stage exit (`pr`) and the PR exit (`ready`): `run`, `status`, `check`, `record`, `merge`, `tally`, `enforcement`, `protect`, `questions`, `hook` |
 | `lc-rules` | mechanical rules: `check`, `selftest`, `baseline` |
 | `lc-criteria` | criteria without a flow script |
 | `lc-pstack` | pstack's folder, pin check, drift |
