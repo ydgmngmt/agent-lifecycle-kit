@@ -1,5 +1,3 @@
-// lc-lane: the lane queue, its health check and its invariants. tmux and netsh.exe are fakes on PATH.
-// Run: node --test tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

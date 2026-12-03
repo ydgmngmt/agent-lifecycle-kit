@@ -1,5 +1,3 @@
-// lc-tell: the lead's inbox and the subagent views a receiver can be left in. tmux is a fake on PATH
-// that logs its calls, lists windows from a file and shows a pane from a file. Run: node --test tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

@@ -1,4 +1,3 @@
-// lc-tools: the plugins group, and install.sh linking every command. Run: node --test tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

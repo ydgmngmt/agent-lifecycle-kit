@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# SessionStart hook (compact|resume): in a repository with .agents/project.yaml, put the adlc-mode reload
-# line and this kit's skills/adlc-mode/SKILL.md into the session's context. Elsewhere it prints nothing.
-# It always exits 0. Input: the hook's JSON on stdin (its cwd).
 kit=$(dirname "$(dirname "$(readlink -f "$0")")")
 input=$(cat)
 cwd=$(node -e 'try { process.stdout.write(String(JSON.parse(process.argv[1]).cwd || "")) } catch {}' "$input" 2>/dev/null)

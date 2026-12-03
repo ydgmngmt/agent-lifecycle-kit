@@ -49,8 +49,6 @@ if [[ $to == lead || ( -n $lead && $to == "$lead" ) ]]; then to_lead=1; to=${lea
 from=${LC_SESSION:-${lead:-lead}}
 session=${LC_TMUX_SESSION:-$(lc_conf "$PWD" tmux_session agents)}
 logged() { printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$from" "$to" "$line" "$1" >>"$dir/tell.log"; }
-# A tell the receiver cannot take now: to the lead it stays in the inbox (exit 0); to anyone else it is
-# refused (exit 1, logged with why; the board tries a refused one again).
 refuse() {
   if (( to_lead )); then logged inbox; echo "kept in the lead's inbox ($dir/tell.log): $1"; exit 0; fi
   logged "refused: $1"; echo "lc-tell: $1; the line is kept in $dir/tell.log" >&2; exit 1
