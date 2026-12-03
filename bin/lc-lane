@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stack lanes for sessions: one holder per lane, granted first come, first served (lane/lane.mjs).
+#   lc-lane request <who>   prints "lane <n>" (exit 0), or the place in the queue and why no lane is free (exit 3)
+#   lc-lane release <who>   frees <who>'s lane or queue place; the next in line gets a free healthy lane and is told
+#   lc-lane status          each lane's holder, or why it cannot be granted, and the queue
+# Lanes are lanes.list of .agents/project.yaml; lanes.ports names each lane's ports ("5{lane}432 3{lane}000").
+# A lane is granted only when each of its ports binds on 0.0.0.0 and lies outside the ranges the OS reserves
+# (netsh.exe, when on PATH). State: <handoff_dir>/lanes/state.json, changed only under <handoff_dir>/lanes/lock.
+set -uo pipefail
+case "${1:-}" in request|release) [[ $# -eq 2 && -n $2 ]] ;; status) [[ $# -eq 1 ]] ;; *) false ;; esac ||
+  { echo 'usage: lc-lane request|release <who> | lc-lane status' >&2; exit 2; }
+here=$(dirname "$(readlink -f "$0")")
+. "$here/lc-lib.sh"
+root=$(timeout 10 git rev-parse --show-toplevel 2>/dev/null || pwd)
+[[ -f $root/.agents/project.yaml ]] || { echo "lc-lane: no .agents/project.yaml in $root" >&2; exit 1; }
+handoff=$(lc_get "$root" handoff_dir)
+dir=${handoff:-$root/.agents}/lanes
+mkdir -p "$dir"
+tells=$(mktemp)
+trap 'rm -f "$tells"' EXIT
+LC_LANE_DIR=$dir LC_LANE_LIST=$(lc_get "$root" lanes.list) LC_LANE_PORTS=$(lc_get "$root" lanes.ports) LC_LANE_TELLS=$tells \
+  flock "$dir/lock" node "$(dirname "$here")/lane/lane.mjs" "$@"
+code=$?
+while IFS=$'\t' read -r who msg; do
+  if err=$("$here/lc-tell" "$who" "$msg" 2>&1); then echo "told $who"; else echo "could not tell $who: ${err#lc-tell: }"; fi
+done <"$tells"
+exit $code
