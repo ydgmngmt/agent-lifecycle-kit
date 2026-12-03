@@ -477,7 +477,7 @@ test('lc-tell logs the line and types it into the receiver\'s window; lead is se
   assert.match(gone.stderr, /no window nobody .*kept in .*tell\.log/);
   assert.match(readFileSync(join(f.repo, 'state/tell.log'), 'utf8'), /\timpl\tnobody\thello\trefused: no window nobody/m);
   const g = fixture('handoff_dir: $STATE\n');
-  assert.match(g.bin('lc-tell', ['lead', 'x']).stderr, /no sessions\.lead/);
+  assert.match(g.bin('lc-tell', ['lead', 'x']).stdout, /kept in the lead's inbox/);
 });
 
 test('lc-log appends a line stamped with the clock and the sender to board.running_log', () => {

@@ -64,30 +64,32 @@ test('the board process tells the lead each new answer with lc-tell lead; answer
   }
 });
 
-test('an answer whose tell failed is told again once the lead has a window', async () => {
+test("an answer the lead cannot take now (no window, or the owner's text in its input) is kept in the lead's inbox, not typed", async () => {
   const b = await board();
   try {
     writeFileSync(join(b.fake, 'nowin'), '');
     await fetch(`${b.url}/api/answer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: b.url }, body: JSON.stringify({ id: 'q1', choice: 1, text: '' }) });
-    await sleep(1500);
-    assert.doesNotMatch(b.calls(), /send-keys/);
+    const log = join(b.repo, 'state/tell.log');
+    for (let i = 0; i < 50 && !existsSync(log); i++) await sleep(100);
+    assert.match(readFileSync(log, 'utf8'), /\tboard\torch\tboard answer to q1 \(Ship it\?\): No\tinbox$/m);
     rmSync(join(b.fake, 'nowin'));
-    for (let i = 0; i < 50 && !/send-keys/.test(b.calls()); i++) await sleep(100);
-    assert.match(b.calls(), /^send-keys -t @1 -l from board: board answer to q1 \(Ship it\?\): No$/m);
+    writeFileSync(join(b.fake, 'pane'), '\x1b[39m❯\xa0owner half typed\n');
+    await fetch(`${b.url}/api/answer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: b.url }, body: JSON.stringify({ id: 'q1', choice: 0, text: '' }) });
+    for (let i = 0; i < 50 && !/: Yes\tinbox$/m.test(readFileSync(log, 'utf8')); i++) await sleep(100);
+    assert.match(readFileSync(log, 'utf8'), /board answer to q1 \(Ship it\?\): Yes\tinbox$/m);
+    assert.doesNotMatch(b.calls(), /send-keys/);
+    const inbox = spawnSync(join(KIT, 'bin/lc-tell'), ['inbox'], { cwd: b.repo, encoding: 'utf8', env: { ...process.env, LC_TMUX_SESSION: '' } });
+    assert.match(inbox.stdout, /from board: board answer to q1 \(Ship it\?\): No\n.*from board: board answer to q1 \(Ship it\?\): Yes/);
   } finally {
     b.stop();
   }
 });
 
-test("the board tells an idle lead over Claude Code's dim suggestion, and keeps trying while the owner has text in the lead's input", async () => {
+test("the board tells an idle lead over Claude Code's dim suggestion", async () => {
   const b = await board();
   try {
-    writeFileSync(join(b.fake, 'pane'), '\u001b[39m❯\u00a0owner half typed\n');
+    writeFileSync(join(b.fake, 'pane'), '\x1b[39m❯\xa0\x1b[2mHave the author fix F-1\x1b[0m\n');
     await fetch(`${b.url}/api/answer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: b.url }, body: JSON.stringify({ id: 'q1', choice: 0, text: '' }) });
-    await sleep(1500);
-    assert.doesNotMatch(b.calls(), /send-keys/);
-    assert.match(readFileSync(join(b.repo, 'state/tell.log'), 'utf8'), /board answer to q1 \(Ship it\?\): Yes\trefused: orch has unsent text/);
-    writeFileSync(join(b.fake, 'pane'), '\u001b[39m❯\u00a0\u001b[2mHave the author fix F-1\u001b[0m\n');
     for (let i = 0; i < 50 && !/send-keys/.test(b.calls()); i++) await sleep(100);
     assert.match(b.calls(), /^send-keys -t @1 -l from board: board answer to q1 \(Ship it\?\): Yes$/m);
   } finally {
