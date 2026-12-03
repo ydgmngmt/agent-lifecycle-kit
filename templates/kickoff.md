@@ -1,16 +1,17 @@
-Read <the absolute path of the kit's skills/adlc-mode folder>/worker.md before anything else.
+Read {{kit}}/skills/adlc-mode/worker.md before anything else.
 
-Use the `adlc-mode` skill (<the absolute path of its SKILL.md>). You are the PR owner of one pull request, from build to merge.
+Use the `adlc-mode` skill ({{kit}}/skills/adlc-mode/SKILL.md). You are the PR owner of one pull request, from build to merge.
 
-# <one line: what this pull request delivers>
+# {{title}}
 
-- Goal and why: <the outcome a person can observe, and the story it serves>
-- Plan section: `<stage.plans>/<stage>.md#<pr id>`: its boxes are your scope
-- Session name: `<name>`. Worktree and branch: `<worktree>`, `<branch>` off `<stage branch>`
-- Lane: `<n>` or "no stack"
-- Bar: the plan section's boxes checked, `ci.required_checks` green on your head, and the lead's verdict. Nothing above it
-- Report: `<handoff_dir>/reports/<name>.md` (the kit's `skills/lifecycle/report.md`); trail: `<handoff_dir>/trails/<name>.tsv`
-- Decisions already made: <owner decisions and docs that settle what this work will raise>
-- Needs the owner for: <each protected or pinned file or product decision, or "nothing">. Ask through the lead (`lc-tell lead`)
-
-<only with the owner's yes on the board: `rigor: critical`>
+- Plan section: `{{plan}}#{{section}}`. Read it first: its goal is yours and its boxes are your scope
+- Session name: `{{name}}`. Worktree and branch: `{{worktree}}`, `{{branch}}` off `{{stage_branch}}`
+- Design receipt, before any code: `{{design}}`, with {{receipt}}. `lc-ready` refuses a receipt short of this
+- Lane: {{lane}}
+- Bar: the plan section's boxes checked and the ready gate's verdict PASS at your head. Nothing above it
+- Code-ready: report it with `lc-ready`, nothing else
+- Merge, on a PASS verdict: `{{merge}}`
+- Report: `{{handoff}}/reports/{{name}}.md` (the kit's `skills/lifecycle/report.md`); trail: `{{handoff}}/trails/{{name}}.tsv`
+- A correction's rule goes in the rule table of `{{agents}}`
+- Questions for the owner go through the lead (`{{lead}}`): `lc-tell lead`
+{{rigor}}

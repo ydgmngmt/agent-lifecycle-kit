@@ -1,5 +1,5 @@
 {
-  "description": "The gates' tripwires through lc-gate hook: the PR gate's records at merge, gh pr merge or git merge into the default branch (gate_pr_mode), in .agents/project.yaml.",
+  "description": "The gates' tripwires through lc-gate hook, from .agents/project.yaml: the PR gate's records at gh pr merge or git merge into the default branch (gate_pr_mode); the ready gate's records and merge.pr's flags at gh pr merge into a stage branch (gate_ready_mode); an Agent or Task spawn in a project repository only with the worker.md first line. At SessionStart after a compaction or a resume, in a project repository: the adlc-mode reload line and the skill text (hooks/session-start.sh).",
   "hooks": {
     "PreToolUse": [
       {
@@ -34,6 +34,28 @@
             "if": "Bash(git -C * merge *)",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/lc-gate\" hook",
             "timeout": 90
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/lc-gate\" hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"",
+            "timeout": 30
           }
         ]
       }

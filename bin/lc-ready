@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Report code-ready from the PR owner's worktree: refuses unless the tree is clean, the head pushed, the PR
+# open, ready and into stage.branch, and the design receipt complete; then walks the ready gate and, once
+# its command steps pass, tells the lead, logs, notes the board and asks for a lane (gate/ready.mjs).
+# Usage: LC_SESSION=<owner session> lc-ready
+exec node "$(dirname "$(dirname "$(readlink -f "$0")")")/gate/ready.mjs" "$@"

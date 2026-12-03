@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
-# The baseline tools the lifecycle expects on a machine, and which are missing (docs/tools.md).
-# Usage: lc-tools            one line per tool: ok or MISSING, with the install line
-#        lc-tools --strict   also exit 1 when a tool of an optional group is missing
-# Exit 1 when a core tool is missing. Run it in the project: bombadil is looked up in node_modules too.
+# The baseline tools the lifecycle expects on a machine, and which are missing (docs/tools.md); and the
+# enabled Claude Code plugins whose SessionStart hook injects instructions (they compete with the kit's): the
+# hook's command, the plugin scripts it runs and the scripts those name hold additionalContext (or a
+# <system-reminder>, EXTREMELY_IMPORTANT) and instruction text (skill, you must, MUST, EXTREMELY). A hook
+# without them is listed as "session-start hook, no instructions" and never fails --strict.
+# Usage: lc-tools [group]            one line per tool: ok or MISSING, with the install line; a group
+#                                    (core, tla, lean, ui, pstack, plugins) shows only that group
+#        lc-tools --strict [group]   also exit 1 when a tool of an optional group is missing or a plugin is flagged
+# Exit 1 when a core tool is missing. Run it in the project: bombadil is looked up in node_modules too, and
+# the project's .claude/settings.json and settings.local.json override ~/.claude/settings.json for plugins.
 set -uo pipefail
-strict=0; [[ ${1:-} == --strict ]] && strict=1
+strict=0; only=
+for a in "$@"; do if [[ $a == --strict ]]; then strict=1; else only=$a; fi; done
 missing_core=0; missing_opt=0
 row() { # row <group> <name> <probe command> <install hint>
+  [[ -z $only || $only == "$1" ]] || return 0
   if eval "$3" >/dev/null 2>&1; then printf '%-8s %-10s ok\n' "$1" "$2"
   else printf '%-8s %-10s MISSING  %s\n' "$1" "$2" "$4"; if [[ $1 == core ]]; then missing_core=1; else missing_opt=1; fi; fi
 }
@@ -20,6 +28,58 @@ row lean   elan     'elan --version'  'curl https://elan.lean-lang.org/elan-init
 row ui     bombadil 'bombadil --version || test -x node_modules/.bin/bombadil' 'npm install --save-dev @antithesishq/bombadil   (in the project)'
 row ui     playwright 'test -x node_modules/.bin/playwright || playwright --version' 'npm install --save-dev @playwright/test   (in the project)'
 row pstack bun      'bun --version'   'https://bun.sh   (pstack Babysit: its pull request watcher)'
+if [[ -z $only || $only == plugins ]]; then
+  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  hooked=$(node - "$HOME" "$root" <<'JS'
+const { readFileSync, statSync } = require("node:fs");
+const { join, dirname, resolve } = require("node:path");
+const [home, root] = process.argv.slice(-2);
+const read = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return {}; } };
+const enabled = Object.assign({}, ...[home + "/.claude/settings.json", root + "/.claude/settings.json", root + "/.claude/settings.local.json"].map((p) => read(p).enabledPlugins ?? {}));
+const installed = read(home + "/.claude/plugins/installed_plugins.json").plugins ?? {};
+const isFile = (p) => { try { const s = statSync(p); return s.isFile() && s.size < 1048576; } catch { return false; } };
+const scripts = (dir, command) => {
+  const found = new Map();
+  let todo = [[command, dir]];
+  for (let depth = 0; depth < 2 && todo.length; depth++) {
+    const next = [];
+    for (const [text, here] of todo) {
+      const words = text.replace(/\$\{PLUGIN_ROOT:-\$\{CLAUDE_PLUGIN_ROOT\}\}|\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT/g, dir).match(/[^\s"'`;|&()<>=]+/g) ?? [];
+      for (const w of words.map((x) => x.replace(/^\$\{?\w+\}?\//, ""))) {
+        for (const p of (w.startsWith("/") ? [w] : [here, dir, ...[...found.keys()].map(dirname)].map((d) => join(d, w))).map((x) => resolve(x))) {
+          if (!p.startsWith(dir + "/") || found.has(p) || !isFile(p)) continue;
+          found.set(p, readFileSync(p, "utf8"));
+          next.push([found.get(p), dirname(p)]);
+        }
+      }
+    }
+    todo = next;
+  }
+  return [...found.values()];
+};
+const injects = (texts) => texts.some((t) => /additionalContext|<system-reminder>|EXTREMELY_IMPORTANT/.test(t) && /(?<![\/"'])\b[Ss]kills?\b(?![\/"'])|\b[Yy]ou must\b|\bMUST\b|EXTREMELY/.test(t));
+for (const [name, on] of Object.entries(enabled)) {
+  if (on !== true || name.split("@")[0] === "agent-lifecycle-kit") continue;
+  let hooked = false, flagged = false;
+  for (const i of installed[name] ?? []) {
+    const dir = resolve(i.installPath);
+    for (const h of (read(dir + "/hooks/hooks.json").hooks?.SessionStart ?? []).flatMap((e) => e.hooks ?? [])) {
+      hooked = true;
+      if (h.command && injects([h.command, ...scripts(dir, h.command)])) flagged = true;
+    }
+  }
+  if (hooked) console.log((flagged ? "flag\t" : "quiet\t") + name);
+}
+JS
+)
+  flagged=$(awk -F'\t' '$1 == "flag" { print $2 }' <<<"$hooked")
+  for p in $flagged; do
+    printf '%-8s %-10s SESSION-START  injects instructions at session start; for this project: add "%s": false under enabledPlugins in .claude/settings.json\n' plugins "$p" "$p"
+    missing_opt=1
+  done
+  for p in $(awk -F'\t' '$1 == "quiet" { print $2 }' <<<"$hooked"); do printf '%-8s %-10s session-start hook, no instructions\n' plugins "$p"; done
+  [[ -n $flagged ]] || printf '%-8s %-10s ok (none injects instructions at session start)\n' plugins enabled
+fi
 [[ $missing_core -eq 1 ]] && exit 1
 [[ $strict -eq 1 && $missing_opt -eq 1 ]] && exit 1
 exit 0

@@ -6,7 +6,7 @@
 //   criterion <id> <status> [--evidence url] [--phase p]
 //   session <name> "<note>"
 //   ask <id> --title t [--body b] --option "label|description" … [--recommended n]
-//   outcome <question id> "<what was done>"
+//   outcome <question id> "<what was done>"   closes it: moved, with its answer, to questions-archive.json
 //   answers [--wait]        new answers since the last call; --wait blocks until there is one
 //   stale                   what the board shows that is probably out of date (GET /api/stale)
 //   log                     running-log lines added since the last call (board.running_log)
@@ -170,6 +170,7 @@ const commands = {
     }
     const qs = readJson('questions.json', []);
     if (qs.some((q) => q.id === qid)) fail(`a question ${qid} exists already`);
+    if (readJson('questions-archive.json', []).some((q) => q.id === qid)) fail(`question ${qid} was closed with an outcome (questions-archive.json); ask with a new id`);
     qs.push({ id: qid, title: flag('title'), body: flag('body') ?? '', options, at: now() });
     writeJson('questions.json', qs);
     save(state());
@@ -178,10 +179,18 @@ const commands = {
   outcome() {
     const [qid, text] = pos;
     if (!text) fail('usage: outcome <question id> "<what was done>"');
-    if (!readJson('questions.json', []).some((q) => q.id === qid)) fail(`no question ${qid}`);
-    const s = state();
-    (s.outcomes ??= {})[qid] = { text, at: now() };
-    save(s);
+    const qs = readJson('questions.json', []);
+    const q = qs.find((x) => x.id === qid);
+    if (!q) {
+      if (readJson('questions-archive.json', []).some((x) => x.id === qid)) return console.log(`question ${qid} is closed already`);
+      fail(`no question ${qid}`);
+    }
+    const given = existsSync(file('answers.jsonl')) ? readFileSync(file('answers.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+    const answer = given.filter((a) => a.id === qid).at(-1) ?? null;
+    writeJson('questions-archive.json', [...readJson('questions-archive.json', []), { ...q, answer, outcome: { text, at: now() } }]);
+    writeJson('questions.json', qs.filter((x) => x.id !== qid));
+    save(state());
+    console.log(`question ${qid} closed`);
   },
 
   // Prints answers appended since the last call (a byte offset in answers.cursor), one JSON line
@@ -207,7 +216,7 @@ const commands = {
     const fd = openSync(path, 'r');
     readSync(fd, buf, 0, buf.length, from);
     closeSync(fd);
-    const qs = new Map(readJson('questions.json', []).map((q) => [q.id, q]));
+    const qs = new Map([...readJson('questions-archive.json', []), ...readJson('questions.json', [])].map((q) => [q.id, q]));
     for (const line of buf.toString('utf8').split('\n').filter(Boolean)) {
       const a = JSON.parse(line);
       const q = qs.get(a.id);

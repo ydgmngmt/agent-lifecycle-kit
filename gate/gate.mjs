@@ -1,7 +1,7 @@
 // lc-gate: a gate's steps, declared in .agents/project.yaml, each leaving a record; `check` refuses
 // when a step has no valid record. Node 18+, no dependencies.
 //
-//   lc-gate run pr [id] [--candidate <sha>] [--base <sha>] [--rerun <step>[,<step>] [--lead --reason …]] [--wait]
+//   lc-gate run pr|ready [id] [--candidate <sha>] [--base <sha>] [--rerun <step>[,<step>] [--lead --reason …]] [--wait] [--owner]
 //                       idempotent walk, in file order: each step without a record that holds gets the
 //                       next thing for its kind. A session step whose FAIL, or PASS at an ancestor, no
 //                       longer holds gets its follow-up review by itself; one stale otherwise waits for
@@ -9,16 +9,18 @@
 //                       a step's state changes or LC_GATE_WAIT seconds (1500) pass, then prints the walk.
 //                       A PR's base without --base: the PR's base branch on the host when it is not the
 //                       default branch (a stacked PR), else the default branch
-//   lc-gate record pr <id> <step> pass|fail|na --evidence <path|url> [--reason …] [--carry]
-//   lc-gate status pr <id> [--candidate <sha>] [--trailer]
+//   lc-gate record pr|ready <id> <step> pass|fail|na --evidence <path|url> [--reason …] [--carry]
+//   lc-gate status pr|ready <id> [--candidate <sha>] [--trailer]
 //                       a table; --trailer prints the Verified-By line
-//   lc-gate check pr <id> [--candidate <sha>]      exits 1 listing missing, stale or failed steps
+//   lc-gate check pr|ready <id> [--candidate <sha>]      exits 1 listing missing, stale or failed steps
 //   lc-gate merge pr [branch]
 //                       the one way a PR merges: updates a behind branch, waits for its checks step on
 //                       the head (LC_GATE_MERGE_WAIT seconds, 1800), requires every record, merges with
 //                       --match-head-commit and the Verified-By trailer; one merge at a time (merge.lock)
 //   lc-gate hook        the PreToolUse hook (hooks/hooks.json): the PR gate at merge (gh pr merge, or
-//                       git merge of a branch into the default branch)
+//                       git merge of a branch into the default branch); the ready gate at gh pr merge
+//                       into any other branch, with merge.pr's flags; an Agent or Task spawn in a
+//                       project repository only with the worker.md first line
 //   lc-gate enforcement [--strict] [--md]
 //                       what makes each gate step binding here, layer by layer, and whether each is on
 //   lc-gate protect [--branch <name>] [--yes]   branch protection on the default branch, or on the named
@@ -29,9 +31,14 @@
 //                       per question of each session step: how often it applied, its P1, P2 and P3 rows,
 //                       over every findings file under the gates root
 //
-// The gate is gate_pr, judged on a pull request into the default branch (the stage exit); the merge
-// hook and lc-gate leave a pull request into any other branch alone.
-// gate_pr_mode is off, observe or enforce.
+// The gates (GATES): pr is gate_pr, judged on a pull request into the default branch (the stage exit);
+// ready is gate_ready, judged on a pull request into a stage branch (a PR's exit: the profile stamp and
+// the swarm's lanes). gate_pr_mode and gate_ready_mode are off, observe or enforce.
+// A ready record holds at its exact commit; a session step's also at a commit whose patch against its
+// merge-base with the PR's base branch has the same git patch-id --stable (a pure rebase; readyCurrent).
+// The ready gate's verdict, FAIL once a step fails at the candidate, else PASS (PASS+NOTES with a P3
+// row in a lane's findings) once every step holds, is written to verdicts/<sha>.json, posted once with
+// gh pr comment, told to gate.json's owner (--owner, else the first walker's LC_SESSION) and lc-logged.
 //
 // Step kinds: command (runs in the repo at the candidate, records its exit), workflow (dispatches
 // the GitHub workflow with -f candidate=<sha>, records the run whose title holds the candidate),
@@ -48,8 +55,9 @@
 // paths.<key> is N/A. The PR gate's id is its branch (branchId).
 //
 // The steps are the block `gate_pr:` of the project file, one line each, walked in file order:
-// `<step>: <kind> <argument> [if <paths key>] [after <step>[,<step>]]`, kind command, workflow,
-// checks or session; `after` names steps declared above.
+// `<step>: <kind> <argument> [if <paths key>] [on <model>/<effort>] [after <step>[,<step>]]`, kind command,
+// workflow, checks or session; `after` names steps declared above; `on` (session steps only) runs its
+// session on that model and effort. A command argument `profiles.<name>` runs that key's command.
 // A PR record holds for a later head when every commit between is a merge of main with no hand-resolved
 // line (prCurrent); a command step with `if` also holds across the PR's own change outside its paths;
 // a checks record only for its exact commit.
@@ -61,6 +69,8 @@
 // in a row (questions, answerProblems), and never N/A or a carry. Any other
 // caller is the lead (`by` is LC_SESSION, else "lead"). Nobody records a command step's pass (the runner
 // does, from its exit), and only the spawned session records a session step's pass (the lead: N/A, carry).
+// On the ready gate, N/A and a carry are only the lead's: LC_SESSION is sessions.lead and not gate.json's
+// owner; the check fails such a record whose `by` is not sessions.lead (the runner's `if` N/A aside).
 // A session step runs on sessions.gate_model and sessions.gate_effort (opus, xhigh), never the lead's,
 // and with sessions.gate_flags (else sessions.agent_flags; {kit} is this kit's directory);
 // with sessions.gate_parallel <n>, run starts a session step only while fewer than <n> are running;
@@ -80,6 +90,12 @@ export const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMMAND_TIMEOUT = 3_600_000; // a command step that runs longer is recorded as FAIL
 const GH_TIMEOUT = 60_000;
 const IDLE = 60_000; // a started session whose window shows nothing new for this long is reported
+
+export const GATES = {
+  pr: { block: 'gate_pr', mode: 'gate_pr_mode', into: 'default', current: (repo, head, { conf }) => prCurrent(repo, head, { conf }) },
+  ready: { block: 'gate_ready', mode: 'gate_ready_mode', into: 'stage', current: (repo, head, { baseBranch }) => readyCurrent(repo, head, baseBranch), verdict: true, leadOnly: true },
+};
+const leadRule = (conf, gate) => (GATES[gate]?.leadOnly ? { gate, lead: conf['sessions.lead'] || '' } : {});
 
 export class GateError extends Error {}
 export const die = (msg) => {
@@ -118,14 +134,19 @@ export function parseSteps(conf, gate) {
       if (x === id || !steps.some((p) => p.id === x)) die(`${prefix}${id}: "after ${x}" names no step declared above it in gate_${gate}`);
     }
     // A trailing `if <key>`, read first, so a step with no argument keeps its condition.
+    const on = rest.match(/\s+on\s+([\w.-]+)\/([\w.-]+)$/);
+    if (on) rest = rest.slice(0, on.index);
     const cond = rest.match(/\s+if\s+([\w-]+)$/);
     if (cond) rest = rest.slice(0, cond.index);
     const m = rest.match(/^(\S+)\s*(.*)$/);
     if (m) m[3] = cond?.[1];
-    if (!m || !KINDS.includes(m[1])) die(`${prefix}${id}: "${value}" is not "<kind> <argument> [if <paths key>] [after <step>[,<step>]]" with kind ${KINDS.join(', ')}`);
+    if (!m || !KINDS.includes(m[1])) die(`${prefix}${id}: "${value}" is not "<kind> <argument> [if <paths key>] [on <model>/<effort>] [after <step>[,<step>]]" with kind ${KINDS.join(', ')}`);
     if (m[3] && !conf[`paths.${m[3]}`]) die(`${prefix}${id}: "if ${m[3]}" names no paths.${m[3]}`);
     if (m[1] === 'checks' && m[2]) die(`${prefix}${id}: a checks step takes no argument; it reads ci.required_checks`);
-    steps.push({ id, kind: m[1], arg: m[2], if: m[3] ?? null, ...(after ? { after } : {}) });
+    if (on && m[1] !== 'session') die(`${prefix}${id}: "on ${on[1]}/${on[2]}" sets a session's model and effort; a ${m[1]} step starts no session`);
+    const profile = m[1] === 'command' && /^profiles\.[\w-]+$/.test(m[2]);
+    if (profile && !conf[m[2]]) die(`${prefix}${id}: "${m[2]}" names no ${m[2]} in .agents/project.yaml; set it there, or write the command`);
+    steps.push({ id, kind: m[1], arg: profile ? conf[m[2]] : m[2], if: m[3] ?? null, ...(on ? { model: on[1], effort: on[2] } : {}), ...(after ? { after } : {}) });
   }
   return steps;
 }
@@ -135,7 +156,7 @@ export function parseSteps(conf, gate) {
 // Problems with a gate's records for candidate `sha`, one line per step; none means the gate holds.
 // `records` maps a step id to its record; `current(recordSha, step)` says whether a record's commit
 // counts for the candidate (exact match, or the PR gate's rule, prCurrent).
-export function check(steps, records, sha, current = (s) => s === sha) {
+export function check(steps, records, sha, current = (s) => s === sha, rule = {}) {
   const problems = [];
   for (const s of steps) {
     const r = records[s.id];
@@ -147,6 +168,7 @@ export function check(steps, records, sha, current = (s) => s === sha) {
     else if (r.status === 'na' && !r.reason?.trim()) problems.push(`${s.id}: N/A without a reason`);
     else if (r.status === 'na' && who) problems.push(`${s.id}: N/A recorded by ${who}; only the lead may`);
     else if (r.carried && who) problems.push(`${s.id}: carried by ${who}; only the lead may`);
+    else if ('lead' in rule && (r.status === 'na' || r.carried) && !(r.by === 'lc-gate' && s.if && !r.carried) && (!rule.lead || r.by !== rule.lead)) problems.push(`${s.id}: ${r.carried ? 'carried' : 'N/A recorded'} by ${r.by}; on the ${rule.gate} gate only the lead (sessions.lead ${rule.lead || 'unset'}) may`);
     else if (r.carried && !r.reason?.trim()) problems.push(`${s.id}: carried without a reason`);
   }
   return problems;
@@ -268,6 +290,21 @@ export function mergesOfMainOnly(repo, from, to, main = mainRef(repo)) {
   });
 }
 
+export function readyCurrent(repo, head, baseBranch) {
+  const ref = baseBranch && [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`].find((x) => exec('git', ['-C', repo, 'rev-parse', '--verify', '-q', `${x}^{commit}`], { ok: true }).status === 0);
+  const memo = new Map();
+  const patchId = (c) => {
+    if (!memo.has(c)) {
+      const mb = exec('git', ['-C', repo, 'merge-base', ref, c], { ok: true });
+      const diff = mb.status ? null : exec('git', ['-C', repo, 'diff', '--binary', mb.stdout.trim(), c], { ok: true });
+      const id = diff && !diff.status && diff.stdout ? spawnSync('git', ['-C', repo, 'patch-id', '--stable'], { input: diff.stdout, encoding: 'utf8', maxBuffer: 64 << 20 }).stdout.split(' ')[0] : '';
+      memo.set(c, id || null);
+    }
+    return memo.get(c);
+  };
+  return (sha, step) => sha === head || (step?.kind === 'session' && Boolean(ref) && patchId(head) !== null && patchId(sha) === patchId(head));
+}
+
 // --- state -------------------------------------------------------------------------------------
 
 export const gatesRoot = (cfg) => join(cfg.handoffDir || join(cfg.repo, '.agents'), 'gates');
@@ -296,13 +333,13 @@ const isUrl = (s) => /^https?:\/\//.test(s ?? '');
 
 // The gate as the commands see it: config, steps, state dir, stored candidate and records.
 function load(repo, gate, id) {
-  if (gate !== 'pr') die(`gate must be pr, not ${gate}`);
+  if (!Object.hasOwn(GATES, gate ?? '')) die(`gate must be ${Object.keys(GATES).join(' or ')}, not ${gate}`);
   if (!id) die(`which ${gate}? pass its id`);
   const cfg = loadConfig(repo);
   const steps = parseSteps(cfg.conf, gate);
   if (!steps.length) die(`no gate_${gate}: block in ${join(cfg.repo, '.agents/project.yaml')}`);
   const dir = gateDir(cfg, gate, id);
-  return { cfg, steps, dir, state: readJson(join(dir, 'gate.json'), {}), records: readRecords(dir) };
+  return { cfg, gate, steps, dir, state: readJson(join(dir, 'gate.json'), {}), records: readRecords(dir) };
 }
 
 function candidateOf(g, flags) {
@@ -310,7 +347,7 @@ function candidateOf(g, flags) {
   if (!sha) die(`no candidate yet for this gate: lc-gate run it, or pass --candidate`);
   return sha;
 }
-const currentFor = (g, sha) => prCurrent(g.cfg.repo, sha, { conf: g.cfg.conf });
+const currentFor = (g, sha, baseBranch = g.state.baseBranch) => GATES[g.gate].current(g.cfg.repo, sha, { conf: g.cfg.conf, baseBranch });
 
 // --- commands ----------------------------------------------------------------------------------
 
@@ -339,6 +376,15 @@ function record(repo, [gate, id, step, status], flags) {
       const word = (c) => (/^must-fix/i.test(c[4]) ? 'must-fix' : 'P1 or P2');
       if (status === 'pass' && failing.length) die(`${failing.map(([n]) => `Q${n}`).join(', ')} ${failing.length > 1 ? 'are' : 'is'} ${word(failing[0][1])}: record fail`);
     }
+  }
+  if (GATES[gate].leadOnly && (status === 'na' || flags.carry)) {
+    const lead = g.cfg.conf['sessions.lead'];
+    const me = process.env.LC_SESSION;
+    const only = `on the ${gate} gate only the lead (sessions.lead ${lead}) records N/A or a carry`;
+    if (!lead) die(`on the ${gate} gate only the lead records N/A or a carry, and sessions.lead is unset in .agents/project.yaml`);
+    if (!me) die(`LC_SESSION is unset: ${only}`);
+    if (me === g.state.owner) die(`${me} is the owner of this gate: ${only}`);
+    if (me !== lead) die(`${me} is not sessions.lead: ${only}`);
   }
   const old = g.records[step];
   let evidence = flags.evidence ?? '';
@@ -380,6 +426,10 @@ function record(repo, [gate, id, step, status], flags) {
   if (!g.state.candidate) writeJson(join(g.dir, 'gate.json'), { gate, id, candidate: sha });
   writeJson(join(g.dir, 'records', `${step}.json`), rec);
   console.log(`recorded ${gate} ${id} ${step}: ${status}${rec.carried ? ' (carried)' : ''} for ${sha.slice(0, 12)}`);
+  if (GATES[gate].verdict) {
+    const st = readJson(join(g.dir, 'gate.json'), {});
+    verdict({ ...g, repo: g.cfg.repo, id, sha: st.candidate, current: currentFor(g, st.candidate, st.baseBranch) });
+  }
   // The session's work is done: its window closes after LC_CLOSE_DELAY seconds (10), so this command's
   // output still reaches it.
   if (own && process.env.LC_SESSION) {
@@ -433,7 +483,7 @@ function status(repo, [gate, id], flags) {
   const g = load(repo, gate, id);
   const sha = candidateOf(g, flags);
   const current = currentFor(g, sha);
-  const problems = check(g.steps, g.records, sha, current);
+  const problems = check(g.steps, g.records, sha, current, leadRule(g.cfg.conf, gate));
   if (flags.trailer && problems.length) {
     console.error(`lc-gate: ${gate} ${id} does not hold at ${sha.slice(0, 12)}:\n  ${problems.join('\n  ')}`);
     return 1;
@@ -463,7 +513,7 @@ function status(repo, [gate, id], flags) {
 function checkGate(repo, [gate, id], flags) {
   const g = load(repo, gate, id);
   const sha = candidateOf(g, flags);
-  const problems = check(g.steps, g.records, sha, currentFor(g, sha));
+  const problems = check(g.steps, g.records, sha, currentFor(g, sha), leadRule(g.cfg.conf, gate));
   if (problems.length) {
     console.error(`lc-gate: ${gate} ${id} at ${sha.slice(0, 12)} does not hold:\n  ${problems.join('\n  ')}`);
     return 1;
@@ -592,20 +642,21 @@ async function walk(repo, [gate, idArg], flags) {
   // `if` N/As are decided again, and lc-gate merge refuses until a walk has seen the new base.
   const baseMoved = Boolean(branch && g.state.baseBranch && g.state.baseBranch !== branch && !(isMainBranch(repo, branch) && isMainBranch(repo, g.state.baseBranch)));
   if (baseMoved) console.log(`the base branch moved from ${g.state.baseBranch} to ${branch}: the runner's if N/As are decided again`);
-  const current = currentFor(g, sha);
+  const current = currentFor(g, sha, branch);
   if (g.state.candidate && g.state.candidate !== sha) {
     const had = g.steps.filter((s) => g.records[s.id]);
     const holds = had.filter((s) => current(g.records[s.id].sha, s)).map((s) => s.id);
     const not = had.filter((s) => !holds.includes(s.id)).map((s) => s.id);
     console.log(`new candidate ${sha.slice(0, 12)} (was ${g.state.candidate.slice(0, 12)}): ${holds.length ? `records that hold: ${holds.join(', ')}` : 'no record holds'}; ${not.length ? `that do not: ${not.join(', ')} (each reruns, or the lead carries it with lc-gate record … --carry --reason)` : 'none that does not'}`);
   }
-  writeJson(join(g.dir, 'gate.json'), { gate, id, candidate: sha, base, ...(branch ? { baseBranch: branch } : {}) });
+  const owner = GATES[gate].verdict ? ownerOf(g.state, flags) : null;
+  writeJson(join(g.dir, 'gate.json'), { gate, id, candidate: sha, base, ...(branch ? { baseBranch: branch } : {}), ...(owner ? { owner } : {}) });
   // The evidence folder's git-only part, whatever the freeze step does .
   const evidence = join(g.dir, 'evidence');
   mkdirSync(evidence, { recursive: true });
   writeFileSync(join(evidence, 'prs.txt'), exec('git', ['-C', repo, 'log', '--first-parent', '--merges', '--format=%h %s', `${base}..${sha}`]).stdout);
   writeFileSync(join(evidence, 'files.txt'), exec('git', ['-C', repo, 'diff', '--name-only', base, sha]).stdout);
-  const ctx = { ...g, repo, gate, id, sha, base, notes: {}, inflight: false };
+  const ctx = { ...g, repo, gate, id, sha, base, current, notes: {}, inflight: false };
   let diff;
   let baseConf;
   // `if <key>` reads the union of the head's and the base's paths.<key>, so a change that drops its own
@@ -668,11 +719,12 @@ async function walk(repo, [gate, idArg], flags) {
     above &&= Boolean(r);
   }
   const records = readRecords(g.dir);
-  const problems = check(g.steps, records, sha, current);
+  const problems = check(g.steps, records, sha, current, leadRule(g.cfg.conf, gate));
   console.log(
-    !problems.length ? `every step holds: lc-gate merge pr ${id}`
+    !problems.length ? `every step holds: ${gate === 'pr' ? `lc-gate merge pr ${id}` : mergeCommand(g.cfg, id, sha)}`
     : `${problems.length} step(s) not done; rerun lc-gate run${ctx.inflight ? ', or wait with --wait' : ''}`,
   );
+  if (GATES[gate].verdict) verdict(ctx);
   // What --wait compares: each step's record, a session's window and restart mark, and what a checks,
   // workflow step said.
   const state = { candidate: sha };
@@ -684,6 +736,53 @@ async function walk(repo, [gate, idArg], flags) {
       ['checks', 'workflow'].includes(s.kind) ? ctx.notes[s.id] ?? '' : ''].join(' ');
   }
   return { code: 0, done: !problems.length, inflight: ctx.inflight, state };
+}
+
+function ownerOf(state, flags) {
+  const me = process.env.LC_GATE_STEP ? '' : process.env.LC_SESSION || '';
+  if (flags.owner && !me) die('--owner makes LC_SESSION the owner of this gate, and LC_SESSION is unset');
+  return (flags.owner ? me : '') || state.owner || me || null;
+}
+
+const mergeCommand = (cfg, pr, sha) => (cfg.conf['merge.pr'] ? cfg.conf['merge.pr'].replaceAll('{pr}', pr).replaceAll('{sha}', sha) : `gh pr merge ${pr} --match-head-commit ${sha}`);
+
+function verdict(v) {
+  if (!v.sha) return;
+  const records = readRecords(v.dir);
+  const at = (s) => (records[s.id] && v.current(records[s.id].sha, s) ? records[s.id] : null);
+  const failed = v.steps.some((s) => at(s)?.status === 'fail');
+  if (!failed && check(v.steps, records, v.sha, v.current, leadRule(v.cfg.conf, v.gate)).length) return;
+  const notes = v.steps.some((s) => {
+    const f = join(v.dir, 'findings', `${s.id}.md`);
+    return s.kind === 'session' && at(s) && existsSync(f) && [...answerRows(readFileSync(f, 'utf8')).values()].some((c) => /^(p3|comment)\b/i.test(c[4] ?? ''));
+  });
+  const word = failed ? 'FAIL' : notes ? 'PASS+NOTES' : 'PASS';
+  const file = join(v.dir, 'verdicts', `${v.sha}.json`);
+  if (readJson(file, {}).verdict === word) return;
+  const rows = v.steps.map((s) => {
+    const r = records[s.id];
+    return `| ${s.id} | ${s.kind} | ${label(r)}${r && !at(s) ? ' (stale)' : ''} | ${cell(r?.by)} | ${cell([r?.evidence, r?.reason].filter(Boolean).join(' · '))} |`;
+  });
+  const body = [`${word} at ${v.sha}`, '', '| step | kind | status | by | evidence / reason |', '| --- | --- | --- | --- | --- |', ...rows].join('\n');
+  const tried = (cmd, args) => {
+    try {
+      const r = exec(cmd, args, { cwd: v.repo, timeout: GH_TIMEOUT, ok: true });
+      return r.status ? { error: r.stderr.trim().split('\n').at(-1) || `exit ${r.status}` } : { out: r.stdout.trim() };
+    } catch (err) {
+      return { error: err.message };
+    }
+  };
+  const posted = tried('gh', ['pr', 'comment', v.id, '--body', body]);
+  if (posted.error) return console.log(`verdict ${word} at ${v.sha.slice(0, 12)} not posted: gh pr comment ${v.id}: ${posted.error}; the next walk posts it`);
+  const url = posted.out.split('\n').at(-1) || `PR ${v.id}`;
+  writeJson(file, { verdict: word, sha: v.sha, steps: Object.fromEntries(v.steps.map((s) => [s.id, records[s.id]?.status ?? 'missing'])), at: new Date().toISOString(), posted: url });
+  console.log(`verdict ${word} at ${v.sha.slice(0, 12)}: posted ${url}`);
+  const line = `${v.gate} ${v.id}: ${word} at ${v.sha.slice(0, 12)} ${url}`;
+  const owner = readJson(join(v.dir, 'gate.json'), {}).owner;
+  const told = owner ? tried(join(KIT, 'bin/lc-tell'), [owner, line]) : { error: 'no owner in gate.json (lc-gate run ready --owner)' };
+  console.log(told.error ? `not told to the owner: ${told.error}` : `told ${owner}`);
+  const logged = tried(join(KIT, 'bin/lc-log'), [line]);
+  if (logged.error) console.log(`not logged: ${logged.error}`);
 }
 
 const sessionName = (ctx, s) => `gate-${ctx.id}-${s.id}`.replace(/[^\w.-]/g, '-');
@@ -905,7 +1004,7 @@ const STEP = {
     // The model floor: a gate session runs on the gate's model and effort, never on the lead's; with
     // sessions.gate_flags, on those agent flags in place of sessions.agent_flags (a lean start).
     const conf = ctx.cfg.conf;
-    const env = { ...process.env, LC_GATE_STEP: `${ctx.gate}/${ctx.id}/${s.id}`, LC_MODEL: conf['sessions.gate_model'] || 'opus', LC_EFFORT: conf['sessions.gate_effort'] || 'xhigh' };
+    const env = { ...process.env, LC_GATE_STEP: `${ctx.gate}/${ctx.id}/${s.id}`, LC_MODEL: s.model || conf['sessions.gate_model'] || 'opus', LC_EFFORT: s.effort || conf['sessions.gate_effort'] || 'xhigh' };
     if (conf['sessions.gate_flags']) env.LC_AGENT_FLAGS = conf['sessions.gate_flags'].replaceAll('{kit}', `'${KIT.replace(/\/$/, '').replaceAll("'", "'\\''")}'`);
     let out;
     try {
@@ -1002,7 +1101,7 @@ export function gateRows(repo) {
       id: st.id,
       candidate: st.candidate,
       at: Math.max(statSync(join(dir, 'gate.json')).mtimeMs, ...Object.keys(records).map((k) => Date.parse(records[k].at) || 0)),
-      problems: check(steps, records, st.candidate ?? '').length,
+      problems: check(steps, records, st.candidate ?? '', undefined, leadRule(cfg.conf, st.gate)).length,
       steps: steps.map((s) => {
         const r = records[s.id];
         return { id: s.id, kind: s.kind, status: !r ? 'open' : r.sha !== st.candidate ? 'stale' : r.status, carried: Boolean(r?.carried), by: r?.by ?? '', reason: r?.reason ?? '' };
@@ -1102,9 +1201,11 @@ export function shellCommands(line) {
 // `gh [-R repo] pr merge [flags] [target]` as { target, repo }, where target is the first word that
 // is not a flag or a flag's value (none: the current branch's PR, as gh does); else null.
 const GH_VALUE_FLAGS = new Set(['-t', '--subject', '-b', '--body', '-F', '--body-file', '-A', '--author-email', '--match-head-commit']);
+const GH_SHORT = { '-m': '--merge', '-s': '--squash', '-r': '--rebase', '-d': '--delete-branch', '-t': '--subject', '-b': '--body', '-F': '--body-file', '-A': '--author-email' };
 export function ghMerge(words) {
   if (words[0]?.text !== 'gh') return null;
   const repo = [];
+  const flags = new Map();
   let target = null;
   let i = 1;
   const flag = () => {
@@ -1125,10 +1226,12 @@ export function ghMerge(words) {
     if (/^\d*[<>]/.test(t)) {
       if (/^\d*[<>]+&?$/.test(t)) i++; // a redirection and its file
     } else if (t.startsWith('-')) {
-      if (!flag() && GH_VALUE_FLAGS.has(t)) i++;
+      if (flag()) continue;
+      const [name, value] = t.split(/=(.*)/s);
+      flags.set(GH_SHORT[name] ?? name, value ?? (GH_VALUE_FLAGS.has(t) ? words[++i]?.text ?? '' : true));
     } else target ??= words[i];
   }
-  return { target, repo };
+  return { target, repo, flags };
 }
 
 // PreToolUse on Bash (hooks/hooks.json filters to the merge). Reads the hook's
@@ -1147,6 +1250,7 @@ function hook(_repo, _pos, _flags, stdin = readFileSync(0, 'utf8')) {
   } catch (err) {
     told.push(`lc-gate hook: unreadable hook input (${err.message}); nothing was checked`);
   }
+  if (['Agent', 'Task'].includes(input?.tool_name)) return spawnHook(input);
   const session = process.env.LC_SESSION || input?.session_id || '';
   let cwd = resolve(input?.cwd || process.cwd());
   const points = [];
@@ -1165,13 +1269,18 @@ function hook(_repo, _pos, _flags, stdin = readFileSync(0, 'utf8')) {
       const cfg = loadConfig(repo);
       mkdirSync(gatesRoot(cfg), { recursive: true });
       log = join(gatesRoot(cfg), 'observe.log');
-      const { mode } = gateMode(cfg, 'gate_pr_mode');
-      if (mode === 'off') continue;
-      const steps = parseSteps(cfg.conf, 'pr');
-      if (!steps.length) continue;
+      const active = (name) => {
+        const { mode } = gateMode(cfg, GATES[name].mode);
+        const steps = mode === 'off' ? [] : parseSteps(cfg.conf, name);
+        return steps.length ? { name, mode, steps } : null;
+      };
+      let gate = active('pr');
       let branch;
       let head;
+      let into;
+      let number;
       if (p.local) {
+        if (!gate) continue;
         // git merge: checked only into the default branch, for a branch of this repository.
         const into = fastGit(p.cwd, 'symbolic-ref', '-q', '--short', 'HEAD').stdout.trim();
         if (!into || !isMainBranch(repo, into)) continue;
@@ -1185,20 +1294,23 @@ function hook(_repo, _pos, _flags, stdin = readFileSync(0, 'utf8')) {
         head = git(repo, 'rev-parse', `${local ? 'refs/heads' : 'refs/remotes'}/${t}^{commit}`);
       } else {
         if (p.target?.dynamic) die(`can't tell which PR \`gh pr merge ${p.target.text}\` merges: the shell expands it`);
-        const view = exec('gh', ['pr', 'view', ...(p.target ? [p.target.text] : []), ...p.repo, '--json', 'headRefName,headRefOid,baseRefName'], { cwd: p.cwd, timeout: GH_TIMEOUT });
-        let into;
-        ({ headRefName: branch, headRefOid: head, baseRefName: into } = JSON.parse(view.stdout));
-        // A PR into any other branch (a stage branch) lands on the host's required checks and its swarm
-        // verdict; this gate judges only what enters the default branch.
-        if (into && !isMainBranch(repo, into)) continue;
+        if (!gate && !('gate_ready' in cfg.conf)) continue;
+        const view = exec('gh', ['pr', 'view', ...(p.target ? [p.target.text] : []), ...p.repo, '--json', 'headRefName,headRefOid,baseRefName,number'], { cwd: p.cwd, timeout: GH_TIMEOUT });
+        ({ headRefName: branch, headRefOid: head, baseRefName: into, number } = JSON.parse(view.stdout));
+        if (into && !isMainBranch(repo, into)) gate = active('ready');
+        if (!gate) continue;
         // The PR's head and main as the remote has them (an update-branch happens on the remote).
         fetchOrigin(repo);
       }
       const id = branchId(branch);
-      const missing = check(steps, readRecords(gateDir(cfg, 'pr', id)), head, prCurrent(repo, head, { conf: cfg.conf }));
+      const { mode } = gate;
+      const missing = check(gate.steps, readRecords(gateDir(cfg, gate.name, id)), head, GATES[gate.name].current(repo, head, { conf: cfg.conf, baseBranch: into }), leadRule(cfg.conf, gate.name));
+      if (gate.name === 'ready') missing.push(...flagProblems(cfg, p.flags, head));
       if (!missing.length) continue;
-      const what = `the PR gate for ${branch} at ${head.slice(0, 12)} does not hold:\n  ${missing.join('\n  ')}\nRun lc-gate run pr ${id} until it holds, then lc-gate merge pr ${id}.`;
-      note({ mode, branch, head, missing, ...(mode === 'enforce' ? { refused: true } : {}) });
+      const what = gate.name === 'pr'
+        ? `the PR gate for ${branch} at ${head.slice(0, 12)} does not hold:\n  ${missing.join('\n  ')}\nRun lc-gate run pr ${id} until it holds, then lc-gate merge pr ${id}.`
+        : `the ready gate for ${branch} into ${into} at ${head.slice(0, 12)} does not hold:\n  ${missing.join('\n  ')}\nRun lc-gate run ready ${id} until it holds, then merge with exactly: ${mergeCommand(cfg, String(number ?? p.target?.text ?? branch), head)}`;
+      note({ mode, ...(gate.name === 'pr' ? {} : { gate: gate.name }), branch, head, missing, ...(mode === 'enforce' ? { refused: true } : {}) });
       if (mode === 'enforce') refused.push(what);
       else told.push(`lc-gate (observe mode): this ${p.point} went ahead, but enforce mode would have refused it: ${what}`);
     } catch (err) {
@@ -1216,6 +1328,34 @@ function hook(_repo, _pos, _flags, stdin = readFileSync(0, 'utf8')) {
   }
   if (told.length) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: told.join('\n') } }));
   return 0;
+}
+
+function flagProblems(cfg, have, head) {
+  const tpl = cfg.conf['merge.pr'];
+  if (!tpl) return [];
+  const want = ghMerge(shellCommands(tpl)[0] ?? []);
+  if (!want) die(`merge.pr is "${tpl}": a gh pr merge command, with {pr} and {sha}`);
+  const names = [...new Set([...want.flags.keys(), ...have.keys()])];
+  const off = names.filter((n) => want.flags.has(n) !== have.has(n)).map((n) => (have.has(n) ? `${n} is not in merge.pr` : `${n} is missing`));
+  if (want.flags.get('--match-head-commit') === '{sha}' && have.has('--match-head-commit') && have.get('--match-head-commit') !== head) off.push(`--match-head-commit is not the PR's head ${head}`);
+  return off.length ? [`flags: ${off.join('; ')} (merge.pr: ${tpl})`] : [];
+}
+
+function spawnHook(input) {
+  const cwd = resolve(input.cwd || process.cwd());
+  let repo = '';
+  try {
+    repo = exec('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { ok: true, timeout: FAST }).stdout.trim();
+  } catch {
+    repo = '';
+  }
+  if (!repo || !existsSync(join(repo, '.agents/project.yaml'))) return 0;
+  const first = String(input.tool_input?.prompt ?? '').split('\n')[0];
+  const dir = first.match(/^Read (.+)\/worker\.md before anything else\.$/)?.[1];
+  if (dir && existsSync(resolve(cwd, dir, 'worker.md'))) return 0;
+  const why = dir ? `${resolve(cwd, dir, 'worker.md')} does not exist` : `its prompt starts "${first.slice(0, 80)}"`;
+  process.stderr.write(`lc-gate: not started: ${why}. An agent started in a repository with .agents/project.yaml gets the operator's rules from its first line, exactly:\nRead ${join(KIT, 'skills/adlc-mode')}/worker.md before anything else.\n`);
+  return 2;
 }
 
 // --- merge -------------------------------------------------------------------------------------
@@ -1412,7 +1552,7 @@ function listQuestions(file, cwd) {
 
 // --- main --------------------------------------------------------------------------------------
 
-const BOOLEAN = new Set(['carry', 'trailer', 'strict', 'md', 'yes', 'lead', 'wait']);
+const BOOLEAN = new Set(['carry', 'trailer', 'strict', 'md', 'yes', 'lead', 'wait', 'owner']);
 function parseArgs(argv) {
   const pos = [];
   const flags = {};

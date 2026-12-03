@@ -101,6 +101,19 @@ The kit is rebuilt on pstack. Read the [README](../README.md) and the `lifecycle
 - **Corrections become checks:** a failed verdict or a stage-exit finding is fixed and made impossible in the same pull request (pstack's correct), and the agent instruction file gets a rule table. Copy the `no-comments` and `no-comments-hash` starter rules from `templates/rules.yaml`, run `lc-rules baseline`, and add a burn-down pull request to each stage's plan.
 - **More verification:** checklist items 10b (TLA+ models and Lean proofs) and 10c (property-based UI tests, run by `verify:acceptance` and `verify:nightly`). Pull requests link their artifacts under `## Verification`.
 
+## From 2.0.3 to 2.1
+
+The steps sessions forgot are now done or refused by tools. Run `./install.sh` again: it links every `bin/lc-*`.
+
+- **PR exit gate:** copy `gate_ready_mode`, `gate_ready:` and `merge.pr` from `templates/project.yaml`, and `run-lane.md` and `audit-lane.md` from `templates/review/` beside the other question files. Set `merge.pr` to the project's own merge command. The hook then refuses a merge into a stage branch without the ready gate's records at the head, or with other flags.
+- **`lc-ready`:** the owner's one way to report code-ready. It needs the design receipt at `<handoff_dir>/designs/<session>.md` with the sections the kickoff names, `## Deslop` and `## No-comments` among them.
+- **Reload after compaction:** a `SessionStart` hook (`compact`, `resume`) gives a session in a project repository the adlc-mode skill and the `worker.md` line again.
+- **`lc-kickoff`:** writes each kickoff; `lc-spawn` refuses a kickoff in `<handoff_dir>/kickoffs/` written or edited by hand.
+- **`lc-lane`:** set `lanes.ports`; drop any lane ledger of your own.
+- **`lc-tell lead`** is never refused; the lead watches `lc-tell inbox --wait`. **`lc-board outcome`** archives the question.
+- **Hook on Agent and Task:** in a repository with `.agents/project.yaml`, a subagent whose prompt does not start with the `worker.md` line is refused.
+- **`lc-tools`** lists plugins that inject instructions at session start, with the line that disables one for the project.
+
 ## From 2.0.2 to 2.0.3
 
 - **Run `regression` after reviews:** in `.agents/project.yaml`, move `regression` to the end of `gate_pr:` with `after ci,acceptance,thermo-review,thermo-quality,stack` (as in `templates/project.yaml`), so review-fix rounds do not repeat the full stage regression workflow.

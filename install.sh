@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put the kit's commands on the PATH. The kit is built for Claude Code, which loads its skills as a plugin (README).
-#  - bin/lc-* are linked into ~/.local/bin;
+#  - every bin/lc-* command (not lc-lib.sh) is linked into ~/.local/bin (LC_BIN_DIR);
 #  - skill links an earlier version made in ~/.agents/skills are removed.
 # It never overwrites an existing entry that isn't its own link. Run again after `git pull`;
 # `install.sh --uninstall` removes the links.
@@ -25,4 +25,6 @@ done
 
 action=link
 [[ ${1:-} == --uninstall ]] && action=unlink_own
-for b in "$kit"/bin/lc-spawn "$kit"/bin/lc-close "$kit"/bin/lc-view "$kit"/bin/lc-board "$kit"/bin/lc-gate "$kit"/bin/lc-rules "$kit"/bin/lc-tell "$kit"/bin/lc-log "$kit"/bin/lc-park "$kit"/bin/lc-pstack "$kit"/bin/lc-criteria "$kit"/bin/lc-tools; do $action "$b" "$bin_dir/$(basename "$b")"; done
+for b in "$kit"/bin/lc-*; do
+  [[ $b == */lc-lib.sh ]] || $action "$b" "$bin_dir/$(basename "$b")"
+done
