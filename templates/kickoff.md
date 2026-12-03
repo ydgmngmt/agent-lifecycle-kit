@@ -6,7 +6,7 @@ Use the `adlc-mode` skill ({{kit}}/skills/adlc-mode/SKILL.md). You are the PR ow
 
 - Plan section: `{{plan}}#{{section}}`. Read it first: its goal is yours and its boxes are your scope
 - Session name: `{{name}}`. Worktree and branch: `{{worktree}}`, `{{branch}}` off `{{stage_branch}}`
-- Design receipt, before any code: `{{design}}`, with the sections Architect output, Owner module, Rejected alternatives, Principle leaves read, Statechart, Screen properties. The last two may read "n/a: <reason>"
+- Design receipt, before any code: `{{design}}`, with {{receipt}}. `lc-ready` refuses a receipt short of this
 - Lane: {{lane}}
 - Bar: the plan section's boxes checked and the ready gate's verdict PASS at your head. Nothing above it
 - Code-ready: report it with `lc-ready`, nothing else

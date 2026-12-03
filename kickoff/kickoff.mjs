@@ -9,6 +9,21 @@ const KIT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const STAMP = /^<!-- lc-kickoff sha256:([0-9a-f]{64}) -->$/;
 const RIGOR = 'rigor: critical';
 
+export const RECEIPT = [
+  { name: 'Architect output' },
+  { name: 'Owner module' },
+  { name: 'Rejected alternatives' },
+  { name: 'Principle leaves read', paths: true },
+  { name: 'Statechart', na: true },
+  { name: 'Screen properties', na: true },
+  { name: 'Deslop', pass: true },
+  { name: 'No-comments', pass: true },
+];
+
+const names = (list) => list.map((s) => s.name).join(', ').replace(/, ([^,]*)$/, ' and $1');
+export const receiptRule = () =>
+  `the \`##\` sections ${RECEIPT.map((s) => s.name).join(', ')}, each non-empty. ${names(RECEIPT.filter((s) => s.na))} may read "n/a: <reason>"; ${names(RECEIPT.filter((s) => s.pass))} each name the pass you ran and its result; every absolute path under ${names(RECEIPT.filter((s) => s.paths))} exists`;
+
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -82,6 +97,7 @@ export function kickoff(argv, cwd = process.cwd()) {
     branch,
     stage_branch: conf['stage.branch'],
     design: join(handoff, 'designs', `${args.name}.md`),
+    receipt: receiptRule(),
     lane: args.lane
       ? `\`${args.lane}\`: take it with \`lc-lane request\` before a stack comes up, give it back with \`lc-lane release\``
       : 'none named: `lc-lane request` grants one when you need a stack, `lc-lane release` gives it back',
