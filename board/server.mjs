@@ -321,9 +321,7 @@ const answers = async () =>
   });
 
 // Tells the lead each answer added to answers.jsonl since the offset in answers.told (from the end of
-// the file the first time), with lc-tell lead, as session "board", one at a time: the offset moves past
-// a line only once its tell went through, so a failed one is tried again (on the next change, or every
-// LC_BOARD_TELL_RETRY seconds, 30).
+// the file the first time), with lc-tell lead, as session "board", one at a time.
 let telling = false;
 let again = false;
 async function tellAnswers() {
@@ -364,10 +362,7 @@ async function tellAnswers() {
         const choice = a.choice != null ? q?.options?.[a.choice]?.label : null;
         const said = `board answer to ${a.id}${q?.title ? ` (${q.title})` : ''}: ${[choice, a.text?.trim()].filter(Boolean).join(': ') || '(empty)'}`;
         const err = await new Promise((done) => execFile(join(here, '../bin/lc-tell'), ['lead', said], { cwd: repo, timeout: 60_000, env: { ...process.env, LC_SESSION: 'board' } }, (e, _out, errOut) => done(e ? String(errOut || e.message).trim() : null)));
-        if (err) {
-          console.error(`lc-tell lead failed for ${a.id}; tried again later: ${err}`);
-          return;
-        }
+        if (err) console.error(`lc-tell lead failed for ${a.id}: ${err}`);
       }
       from += Buffer.byteLength(line);
       writeFileSync(told, String(from));
@@ -492,7 +487,6 @@ createServer((req, res) =>
 const tellNow = () => tellAnswers().catch((err) => console.error(err));
 tellNow();
 watchFile(join(dataDir, 'answers.jsonl'), { interval: 1000 }, tellNow);
-setInterval(tellNow, Math.max(1, Number(process.env.LC_BOARD_TELL_RETRY) || 30) * 1000);
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');

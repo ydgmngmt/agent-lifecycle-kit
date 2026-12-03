@@ -44,23 +44,21 @@ if [[ $to == inbox ]]; then
 fi
 
 line=${2//$'\n'/ }
-to_lead=0
-if [[ $to == lead || ( -n $lead && $to == "$lead" ) ]]; then to_lead=1; to=${lead:-lead}; fi
+untold=refuse
+if [[ $to == lead || ( -n $lead && $to == "$lead" ) ]]; then untold=keep_in_inbox; to=${lead:-lead}; fi
 from=${LC_SESSION:-${lead:-lead}}
 session=${LC_TMUX_SESSION:-$(lc_conf "$PWD" tmux_session agents)}
 logged() { printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$from" "$to" "$line" "$1" >>"$dir/tell.log"; }
-refuse() {
-  if (( to_lead )); then logged inbox; echo "kept in the lead's inbox ($dir/tell.log): $1"; exit 0; fi
-  logged "refused: $1"; echo "lc-tell: $1; the line is kept in $dir/tell.log" >&2; exit 1
-}
+keep_in_inbox() { logged inbox; echo "kept in the lead's inbox ($dir/tell.log): $1"; exit 0; }
+refuse() { logged "refused: $1"; echo "lc-tell: $1; the line is kept in $dir/tell.log" >&2; exit 1; }
 # The window by its exact name, addressed by its id: a name with a dot would read as a pane.
 id=$(timeout 10 tmux list-windows -t "$session" -F $'#{window_id}\t#W' 2>/dev/null | awk -F'\t' -v w="$to" '$2 == w { print $1; exit }')
-[[ -n $id ]] || refuse "no window $to in tmux session $session"
+[[ -n $id ]] || $untold "no window $to in tmux session $session"
 # One tell at a time per directory, and none over text someone left unsent in the input line: the last
 # line with ❯, read with its colours, less the dim text Claude Code draws there itself (a placeholder
 # or a suggested prompt), which Enter would not send.
 exec 9>>"$dir/tell.lock"
-flock -w 30 9 || refuse "another lc-tell held $dir/tell.lock for 30s"
+flock -w 30 9 || $untold "another lc-tell held $dir/tell.lock for 30s"
 prompt() { timeout 10 tmux capture-pane -p -e -t "$id" 2>/dev/null | grep -a '❯' | tail -n 1; }
 typed() { sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g; s/^.*❯//'; }
 shown() { sed -E $'s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g; s/^.*❯//'; }
@@ -70,8 +68,8 @@ if [[ $(shown <<<"$raw") =~ $view ]]; then
   timeout 10 tmux send-keys -t "$id" Escape; sleep 0.5; raw=$(prompt)
 fi
 input=$(typed <<<"$raw")
-[[ -z ${input//[[:space:]]/} || $input =~ $view ]] || refuse "$to has unsent text in its input line (${input# })"
+[[ -z ${input//[[:space:]]/} || $input =~ $view ]] || $untold "$to has unsent text in its input line (${input# })"
 # Typed, then Enter a moment later, so the agent takes it as one message.
-timeout 10 tmux send-keys -t "$id" -l "from $from: $line" && sleep 0.3 && timeout 10 tmux send-keys -t "$id" Enter || refuse "tmux could not type into $session:$to"
+timeout 10 tmux send-keys -t "$id" -l "from $from: $line" && sleep 0.3 && timeout 10 tmux send-keys -t "$id" Enter || $untold "tmux could not type into $session:$to"
 logged told
 echo "told $to"

@@ -32,7 +32,7 @@ async function board() {
   writeFileSync(join(fake, 'tmux'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${fake}/calls"\ncase "$1" in list-windows) [ -f "${fake}/nowin" ] || printf '@1\\torch\\n' ;; capture-pane) cat "${fake}/pane" 2>/dev/null ;; esac\nexit 0\n`, { mode: 0o755 });
   writeFileSync(join(fake, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const port = await freePort();
-  const server = spawn('node', [join(KIT, 'board/server.mjs'), repo], { env: { ...process.env, PATH: `${fake}:${process.env.PATH}`, LC_BOARD_PORT: String(port), LC_BOARD_DIR: data, LC_TMUX_SESSION: '', LC_BOARD_TELL_RETRY: '1' }, stdio: 'ignore' });
+  const server = spawn('node', [join(KIT, 'board/server.mjs'), repo], { env: { ...process.env, PATH: `${fake}:${process.env.PATH}`, LC_BOARD_PORT: String(port), LC_BOARD_DIR: data, LC_TMUX_SESSION: '' }, stdio: 'ignore' });
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) {
     try {

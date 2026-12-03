@@ -133,11 +133,13 @@ export function ready(cwd = process.cwd()) {
   for (const [key, cmd, args] of notes) {
     if (done.includes(key)) continue;
     const r = sh(cmd, args, top, env);
-    if (r.missing) {
-      console.log(`${cmd} is not installed${key === 'lane' ? ': take a lane by hand' : ''}`);
-      now.push(key);
-    } else if (r.ok) now.push(key);
-    else console.log(`${cmd} ${args[0]} failed, the next lc-ready tries again: ${r.err || r.out || `exit ${r.status}`}`);
+    if (r.missing) console.log(`${cmd} is missing`);
+    else if (key === 'lane' && r.status === 3) console.log(r.out);
+    else if (!r.ok) {
+      console.log(`${cmd} ${args[0]} failed, the next lc-ready tries again: ${r.err || r.out || `exit ${r.status}`}`);
+      continue;
+    }
+    now.push(key);
   }
   writeJson(marker, { head, done: now });
   console.log(done.length === notes.length ? `code-ready at ${sha12} was already told; the gate walked again` : `code-ready PR #${pr.number} at ${sha12}: ${now.filter((k) => !done.includes(k)).join(', ') || 'nothing'} done`);
