@@ -22,7 +22,7 @@ export const RECEIPT = [
 
 const names = (list) => list.map((s) => s.name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 export const receiptRule = () =>
-  `the \`##\` sections ${RECEIPT.map((s) => s.name).join(', ')}, each non-empty. ${names(RECEIPT.filter((s) => s.na))} may read "n/a: <reason>"; ${names(RECEIPT.filter((s) => s.pass))} each name the pass you ran and its result; every absolute path under ${names(RECEIPT.filter((s) => s.paths))} exists`;
+  `the \`##\` sections ${RECEIPT.map((s) => s.name).join(', ')}, each non-empty. ${names(RECEIPT.filter((s) => s.na))} may read "n/a: <reason>"; ${names(RECEIPT.filter((s) => s.pass))} each name the pass you ran and its result (passed, clean, no findings, findings fixed, or N deleted or removed; never TODO or pending); every absolute path under ${names(RECEIPT.filter((s) => s.paths))} exists`;
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };

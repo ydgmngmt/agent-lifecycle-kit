@@ -14,6 +14,8 @@ function sh(cmd, args, cwd, env = process.env) {
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim(), missing: r.error?.code === 'ENOENT', status: r.status };
 }
 
+const RESULT = /\b(?:passed|clean|no findings|findings fixed)\b|\b\d+\s+(?:[\w-]+\s+){0,3}(?:deleted|removed)\b|\b(?:deleted|removed)\s+\d+\b/i;
+
 export function receiptProblems(text) {
   const sections = new Map();
   let cur = null;
@@ -37,6 +39,11 @@ export function receiptProblems(text) {
     const na = /^n\/a\b/i.test(body);
     if (na && !s.na) problems.push(`## ${s.name} reads n/a: name the pass you ran and its result`);
     else if (na && !/^n\/a:\s*\S/i.test(body)) problems.push(`## ${s.name}: "n/a: <reason>", with the reason`);
+    if (s.pass && !na) {
+      const placeholder = body.match(/\bTODO\b|\bTBD\b|\bto do\b|\bpending\b/i);
+      if (placeholder) problems.push(`## ${s.name}: ${placeholder[0]} is not a result; run the pass and name its result`);
+      else if (!new RegExp(s.name.replace('-', '[- ]?'), 'i').test(body) || !RESULT.test(body)) problems.push(`## ${s.name} names no pass and result: say "${s.name.toLowerCase()} over the diff: " and passed, clean, no findings, findings fixed, or N deleted or removed`);
+    }
     if (s.paths) {
       const paths = [...body.matchAll(/(?:^|[\s`(])(\/[^\s`:)]+)/gm)].map((m) => m[1]);
       if (!paths.length) problems.push(`## ${s.name} lists no absolute path of a leaf you read`);

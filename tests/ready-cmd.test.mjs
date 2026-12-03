@@ -32,8 +32,8 @@ function receipt(base, drop = [], extra = '') {
     'Principle leaves read': `- ${leaf}: one writer`,
     Statechart: 'n/a: no concurrent state',
     'Screen properties': 'n/a: no screen changed',
-    Deslop: 'deslop over the diff: removed two wrappers',
-    'No-comments': 'no-comments over the diff: none left',
+    Deslop: 'deslop over the diff: 2 wrappers removed',
+    'No-comments': 'no-comments over the diff: clean',
   };
   return `# Design\n\n${Object.entries(body).filter(([k]) => !drop.includes(k)).map(([k, v]) => `## ${k}\n\n${v}\n`).join('\n')}${extra}`;
 }
@@ -89,13 +89,28 @@ test('3 Dec: a receipt with no Deslop and No-comments entries, or n/a for them, 
   const f = fixture();
   writeFileSync(f.design, receipt(f.base, ['Deslop', 'No-comments']));
   refused(f.ready(), /missing sections: Deslop, No-comments/);
-  writeFileSync(f.design, receipt(f.base).replace('deslop over the diff: removed two wrappers', 'n/a').replace('no-comments over the diff: none left', ''));
+  writeFileSync(f.design, receipt(f.base).replace('deslop over the diff: 2 wrappers removed', 'n/a').replace('no-comments over the diff: clean', ''));
   const r = f.ready();
   refused(r, /## Deslop reads n\/a: name the pass you ran and its result/);
   assert.match(r.stderr, /## No-comments is empty/);
   writeFileSync(f.design, receipt(f.base).replace(/- \/\S+leaf\.md/, '- /nowhere/principle/SKILL.md'));
   refused(f.ready(), /## Principle leaves read: \/nowhere\/principle\/SKILL\.md does not exist/);
   assert.deepEqual(f.tells(), []);
+});
+
+test('a Deslop or No-comments entry that reads TODO, TBD, to do or pending, or names no pass and result, is refused', () => {
+  const f = fixture();
+  for (const [deslop, why] of [['TODO', /## Deslop: TODO is not a result/], ['deslop: TBD', /## Deslop: TBD is not a result/], ['deslop still to do', /## Deslop: to do is not a result/], ['deslop pending', /## Deslop: pending is not a result/], ['ran it', /## Deslop names no pass and result/], ['deslop over the diff', /## Deslop names no pass and result/]]) {
+    writeFileSync(f.design, receipt(f.base).replace('deslop over the diff: 2 wrappers removed', deslop));
+    refused(f.ready(), why);
+  }
+  writeFileSync(f.design, receipt(f.base).replace('no-comments over the diff: clean', 'TODO'));
+  refused(f.ready(), /## No-comments: TODO is not a result/);
+  assert.deepEqual(f.tells(), []);
+  for (const result of ['deslop: no findings', 'deslop passed', 'deslop: findings fixed', 'deslop: 3 deleted']) {
+    writeFileSync(f.design, receipt(f.base).replace('deslop over the diff: 2 wrappers removed', result));
+    assert.doesNotMatch(f.ready().stderr, /## Deslop/, result);
+  }
 });
 
 test('3 Dec: a draft PR is refused', () => {
