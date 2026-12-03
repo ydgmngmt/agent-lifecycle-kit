@@ -70,7 +70,7 @@ update_docs:
 profiles:                                 # one entry point per moment; CI calls pr and nightly
   commit: <cmd> verify:commit             # before each push: typecheck + specs covering changed files
   pr: <cmd> verify:pr                     # what PR CI runs: build, typecheck, tests, and the flow scripts covering the diff
-  acceptance: <cmd> verify:acceptance     # the stage exit: lc-criteria <the stage's acceptance file> <flow script folder>, then every flow script and the property-based UI tests
+  acceptance: <cmd> verify:acceptance     # the stage exit: lc-criteria when the stage has an acceptance file, then the acceptance flow scripts and property-based UI tests (not the full stage regression suite)
   stage: <cmd> verify:stage               # the stage exit's regression run, in order
   nightly: <cmd> verify:nightly           # full suite on main
 
@@ -116,11 +116,11 @@ paths:                                    # globs separated by spaces; ** spans 
 gate_pr:
   ci: checks                              # ci.required_checks on the pushed head; no CI host: drop it and each "ci" below
   rules: command lc-rules check --base $LC_GATE_BASE   # .agents/rules.yaml, judged by the base's copy; no CI host needed
-  regression: workflow <stage workflow file> if code       # the full regression and integration run on the stage's head
-  acceptance: command <cmd> verify:acceptance if code after ci   # every criterion has a flow script (lc-criteria), and every flow script passes
+  acceptance: command <cmd> verify:acceptance if code after ci   # lc-criteria (when the stage has an acceptance file) and every acceptance flow script pass
   thermo-review: session docs/review/thermo-review.md if code after ci,acceptance    # bugs, breakage, security, developer setup, feature leaks
   thermo-quality: session docs/review/thermo-quality.md if code after ci,acceptance  # structure and maintainability, by the Thermos bar
   stack: session docs/review/stack-hunt.md if mechanism after ci,acceptance          # a chosen tool rebuilt under another name
+  regression: workflow <stage workflow file> if code after ci,acceptance,thermo-review,thermo-quality,stack   # the full regression and integration run, once reviews pass on the candidate
 
 merge:
   command: lc-gate merge pr <stage branch>   # updates a behind branch, waits for the checks on the new head, requires every record
