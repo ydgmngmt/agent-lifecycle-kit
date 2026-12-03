@@ -66,8 +66,6 @@ flock -w 30 9 || refuse "another lc-tell held $dir/tell.lock for 30s"
 prompt() { timeout 10 tmux capture-pane -p -e -t "$id" 2>/dev/null | grep -a '❯' | tail -n 1; }
 typed() { sed -E $'s/\x1b\\[2m[^\x1b]*(\x1b\\[(0|22)m)?//g; s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g; s/^.*❯//'; }
 shown() { sed -E $'s/\x1b\\[[0-9;]*m//g; s/\xc2\xa0/ /g; s/^.*❯//'; }
-# A subagent's view ("Message @<agent>…") or the agent picker ("● main") is not the session's own input:
-# Escape once leaves it. Such a line is never unsent text.
 view='^[[:space:]]*(Message @[^[:space:]]*|● [^[:space:]]+)[[:space:]]*$'
 raw=$(prompt)
 if [[ $(shown <<<"$raw") =~ $view ]]; then

@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 
 const KIT = fileURLToPath(new URL('..', import.meta.url));
 const LANE = join(KIT, 'bin/lc-lane');
-// netsh.exe interface ipv4 show excludedportrange protocol=tcp, as a WSL machine printed it on 3 Dec.
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen({ port: 0, host: '0.0.0.0' }, () => {
     const { port } = s.address();
@@ -50,7 +49,6 @@ exit 0
 }
 
 test('3 Dec: a lane whose port is inside an OS-reserved range is never granted; release hands the free lane to the next in line and tells it', async () => {
-  // Lane 56432 has the port 3 Dec's second lane had; the other lane a port free on this machine.
   const p = await freePort();
   const f = fixture(`  list: [${p}, 56432]\n  ports: "{lane}"\n`, { netsh: true });
   f.windows('@2\timpl-b\n');
