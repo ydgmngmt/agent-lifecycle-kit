@@ -5,7 +5,8 @@
 # LC_TMUX_SESSION, LC_AGENT_CMD, LC_MODEL, LC_EFFORT, LC_AGENT_FLAGS override them.
 # The session gets LC_SESSION=<name>, and LC_GATE_STEP when lc-spawn is given one (lc-gate run).
 # LC_RESUME=<file> (lc-park resume) adds a resume point to the prompt. With sessions.memory_floor_mb set,
-# it starts nothing while less memory is available.
+# it starts nothing while less memory is available. A brief under <handoff_dir>/kickoffs/ must carry
+# lc-kickoff's stamp, matching its text: a hand-written or hand-edited kickoff is refused.
 # For claude, it watches the new window for up to LC_TRUST_WAIT seconds (15): Claude Code's
 # folder-trust prompt is answered for a folder inside a worktree of the repository lc-spawn runs in
 # (else <workdir>'s) or its handoff_dir; for any other folder it says the session waits on it. It says
@@ -17,6 +18,14 @@ name="$1"; dir="$2"; brief="$3"
 [[ -d $dir ]] || { echo "lc-spawn: no directory $dir" >&2; exit 1; }
 [[ -f $brief ]] || { echo "lc-spawn: no brief $brief" >&2; exit 1; }
 . "$(dirname "$(readlink -f "$0")")/lc-lib.sh"
+handoff=$(lc_get "$dir" handoff_dir)
+if [[ -n $handoff ]]; then
+  [[ $handoff == /* ]] || handoff="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir")/$handoff"
+  kickoffs=$(readlink -f "$handoff/kickoffs" 2>/dev/null || true)
+  if [[ -n $kickoffs && $(readlink -f "$brief") == "$kickoffs"/* ]]; then
+    node "$(dirname "$(dirname "$(readlink -f "$0")")")/kickoff/kickoff.mjs" verify "$brief" || exit 1
+  fi
+fi
 
 session=${LC_TMUX_SESSION:-$(lc_conf "$dir" tmux_session agents)}
 agent=${LC_AGENT_CMD:-$(lc_conf "$dir" agent_cmd claude)}
