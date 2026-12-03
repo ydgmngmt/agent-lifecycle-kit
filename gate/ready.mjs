@@ -1,0 +1,153 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../board/config.mjs';
+import { RECEIPT } from '../kickoff/kickoff.mjs';
+import { KIT, gateDir, parseSteps, readRecords, writeJson } from './gate.mjs';
+
+class Refusal extends Error {}
+const refuse = (msg) => { throw new Refusal(msg); };
+
+function sh(cmd, args, cwd, env = process.env) {
+  const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim(), missing: r.error?.code === 'ENOENT', status: r.status };
+}
+
+export function receiptProblems(text) {
+  const sections = new Map();
+  let cur = null;
+  for (const line of text.split('\n')) {
+    const h = line.match(/^##\s+(.+?)\s*$/);
+    if (h) {
+      cur = h[1].toLowerCase();
+      if (!sections.has(cur)) sections.set(cur, []);
+    } else if (/^#\s/.test(line)) cur = null;
+    else if (cur) sections.get(cur).push(line);
+  }
+  const missing = RECEIPT.filter((s) => !sections.has(s.name.toLowerCase())).map((s) => s.name);
+  const problems = missing.length ? [`missing sections: ${missing.join(', ')}`] : [];
+  for (const s of RECEIPT) {
+    const body = sections.get(s.name.toLowerCase())?.join('\n').trim();
+    if (body === undefined) continue;
+    if (!body) {
+      problems.push(`## ${s.name} is empty`);
+      continue;
+    }
+    const na = /^n\/a\b/i.test(body);
+    if (na && !s.na) problems.push(`## ${s.name} reads n/a: name the pass you ran and its result`);
+    else if (na && !/^n\/a:\s*\S/i.test(body)) problems.push(`## ${s.name}: "n/a: <reason>", with the reason`);
+    if (s.paths) {
+      const paths = [...body.matchAll(/(?:^|[\s`(])(\/[^\s`:)]+)/gm)].map((m) => m[1]);
+      if (!paths.length) problems.push(`## ${s.name} lists no absolute path of a leaf you read`);
+      for (const p of paths) if (!existsSync(p)) problems.push(`## ${s.name}: ${p} does not exist`);
+    }
+  }
+  return problems;
+}
+
+export function lanesListed(text) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => /^lanes:\s*(#.*)?$/.test(l));
+  if (start < 0) return false;
+  for (let i = start + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
+    const m = lines[i].match(/^(\s+)list:\s*(.*?)\s*(#.*)?$/);
+    if (!m) continue;
+    if (m[2]) return m[2].replace(/^\[|\]$/g, '').trim() !== '';
+    const next = lines[i + 1] ?? '';
+    return /^\s+- \S/.test(next) && next.match(/^\s*/)[0].length > m[1].length;
+  }
+  return false;
+}
+
+function preconditions(top, conf, handoff, session) {
+  const stage = conf['stage.branch'];
+  const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], top).out;
+  const head = sh('git', ['rev-parse', 'HEAD'], top).out;
+  if (!branch || branch === 'HEAD') refuse('lc-ready: HEAD is detached: check out the PR branch');
+  const problems = [];
+  if (sh('git', ['status', '--porcelain'], top).out) problems.push('the tree is not clean: commit or remove every change first');
+  if (!sh('git', ['fetch', '-q', 'origin', branch], top).ok) problems.push(`origin has no branch ${branch}: push first (git push -u origin ${branch})`);
+  else {
+    const pushed = sh('git', ['rev-parse', `refs/remotes/origin/${branch}`], top).out;
+    if (pushed !== head) problems.push(`origin/${branch} is ${pushed.slice(0, 12)}, HEAD is ${head.slice(0, 12)}: push first`);
+  }
+  if (!sh('git', ['fetch', '-q', 'origin', stage], top).ok) problems.push(`origin has no stage branch ${stage}`);
+  const view = sh('gh', ['pr', 'view', '--json', 'number,isDraft,state,baseRefName,headRefOid'], top);
+  let pr = null;
+  try {
+    pr = view.ok ? JSON.parse(view.out) : null;
+  } catch {
+    pr = null;
+  }
+  if (!pr?.number) problems.push(`no pull request for ${branch}: open one, ready for review, with gh pr create --base ${stage}`);
+  else {
+    if (pr.state !== 'OPEN') problems.push(`PR #${pr.number} is ${pr.state}, not open`);
+    if (pr.isDraft) problems.push(`PR #${pr.number} is a draft: gh pr ready ${pr.number}`);
+    if (pr.baseRefName !== stage) problems.push(`PR #${pr.number} goes into ${pr.baseRefName}, not the stage branch ${stage}: gh pr edit ${pr.number} --base ${stage}`);
+    if (pr.headRefOid !== head) problems.push(`PR #${pr.number}'s head is ${String(pr.headRefOid).slice(0, 12)}, HEAD is ${head.slice(0, 12)}`);
+  }
+  const design = join(handoff, 'designs', `${session}.md`);
+  if (!existsSync(design)) problems.push(`no design receipt ${design}`);
+  else for (const p of receiptProblems(readFileSync(design, 'utf8'))) problems.push(`design receipt ${design}: ${p}`);
+  if (problems.length) refuse(`lc-ready: not ready, nothing was run or told:\n${problems.map((p) => `  ${p}`).join('\n')}`);
+  return { branch, head, pr };
+}
+
+export function ready(cwd = process.cwd()) {
+  const session = process.env.LC_SESSION;
+  if (!session) refuse("lc-ready: LC_SESSION is unset: run it in the PR owner's session, which it names");
+  const top = sh('git', ['rev-parse', '--show-toplevel'], cwd).out || refuse('lc-ready: not in a git repository');
+  const cfg = loadConfig(top);
+  if (!cfg.conf['stage.branch']) refuse(`lc-ready: no stage.branch in ${top}/.agents/project.yaml`);
+  if (!cfg.handoffDir) refuse(`lc-ready: no handoff_dir in ${top}/.agents/project.yaml`);
+  const handoff = isAbsolute(cfg.handoffDir) ? cfg.handoffDir : join(top, cfg.handoffDir);
+  const { branch, head, pr } = preconditions(top, cfg.conf, handoff, session);
+  const sha12 = head.slice(0, 12);
+  const dir = gateDir({ ...cfg, handoffDir: handoff }, 'ready', branch);
+  const log = join(dir, 'lc-ready.log');
+  const walk = sh('node', [join(KIT, 'gate/gate.mjs'), 'run', 'ready', branch, '--candidate', head, '--owner'], top);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(log, `${walk.out}\n${walk.err}\n`);
+  if (walk.out) console.log(walk.out);
+  if (!walk.ok) refuse(`lc-ready: the ready gate did not run: ${walk.err}\nlog: ${log}; nobody was told`);
+  const records = readRecords(dir);
+  const commands = parseSteps(cfg.conf, 'ready').filter((s) => s.kind === 'command');
+  const at = (s) => (records[s.id]?.sha === head ? records[s.id] : null);
+  const failed = commands.filter((s) => at(s)?.status === 'fail');
+  if (failed.length) refuse(`lc-ready: ${failed.map((s) => `${s.id} FAIL (${at(s).evidence || 'no evidence'})`).join(', ')} at ${sha12}\nlog: ${log}; nobody was told`);
+  const open = commands.filter((s) => !at(s));
+  if (open.length) refuse(`lc-ready: ${open.map((s) => s.id).join(', ')} not recorded at ${sha12}\nlog: ${log}; nobody was told`);
+  const marker = join(dir, 'code-ready', `${head}.json`);
+  const done = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')).done : [];
+  const line = `${session}: code-ready PR #${pr.number} at ${sha12}; ready gate started`;
+  const lanes = existsSync(join(top, '.agents/project.yaml')) && lanesListed(readFileSync(join(top, '.agents/project.yaml'), 'utf8'));
+  const notes = [
+    ['tell', 'lc-tell', ['lead', line]],
+    ['log', 'lc-log', [line]],
+    ['board', 'lc-board', ['session', session, `code-ready #${pr.number} ${sha12}`]],
+    ...(lanes ? [['lane', 'lc-lane', ['request', session]]] : []),
+  ];
+  const env = { ...process.env, PATH: `${process.env.PATH}:${join(KIT, 'bin')}` };
+  const now = [...done];
+  for (const [key, cmd, args] of notes) {
+    if (done.includes(key)) continue;
+    const r = sh(cmd, args, top, env);
+    if (r.missing) {
+      console.log(`${cmd} is not installed${key === 'lane' ? ': take a lane by hand' : ''}`);
+      now.push(key);
+    } else if (r.ok) now.push(key);
+    else console.log(`${cmd} ${args[0]} failed, the next lc-ready tries again: ${r.err || r.out || `exit ${r.status}`}`);
+  }
+  writeJson(marker, { head, done: now });
+  console.log(done.length === notes.length ? `code-ready at ${sha12} was already told; the gate walked again` : `code-ready PR #${pr.number} at ${sha12}: ${now.filter((k) => !done.includes(k)).join(', ') || 'nothing'} done`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    ready();
+  } catch (e) {
+    console.error(e instanceof Refusal ? e.message : `lc-ready: ${e.stack || e.message}`);
+    process.exit(1);
+  }
+}
