@@ -96,3 +96,28 @@ test("the board tells an idle lead over Claude Code's dim suggestion", async () 
     b.stop();
   }
 });
+test('lc-board outcome closes a question: it moves with its answer and outcome to questions-archive.json, the page and stale drop it, ask refuses its id', async () => {
+  const b = await board();
+  try {
+    await fetch(`${b.url}/api/answer`, { method: 'POST', headers: { 'content-type': 'application/json', origin: b.url }, body: JSON.stringify({ id: 'q1', choice: 0, text: 'go' }) });
+    const env = { ...process.env, LC_BOARD_DIR: b.data, LC_BOARD_PORT: new URL(b.url).port };
+    const lc = (...args) => spawnSync(join(KIT, 'bin/lc-board'), args, { cwd: b.repo, encoding: 'utf8', env });
+    assert.match(lc('stale').stdout, /answer\tq1\tanswered; no outcome/);
+    const r = lc('outcome', 'q1', 'shipped in #12');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(b.data, 'questions.json'), 'utf8')), []);
+    const [closed] = JSON.parse(readFileSync(join(b.data, 'questions-archive.json'), 'utf8'));
+    assert.equal(closed.id, 'q1');
+    assert.equal(closed.answer.choice, 0);
+    assert.equal(closed.answer.text, 'go');
+    assert.equal(closed.outcome.text, 'shipped in #12');
+    assert.deepEqual((await (await fetch(`${b.url}/api/state`)).json()).questions, []);
+    assert.doesNotMatch(lc('stale').stdout, /q1/);
+    assert.match(lc('outcome', 'q1', 'again').stdout, /closed already/);
+    const again = lc('ask', 'q1', '--title', 'Ship it?', '--option', 'Yes|now');
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /question q1 was closed with an outcome/);
+  } finally {
+    b.stop();
+  }
+});
