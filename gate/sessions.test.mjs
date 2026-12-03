@@ -24,6 +24,12 @@ function fixture(yaml) {
   writeFileSync(join(repo, '.agents/project.yaml'), yaml.replaceAll('$STATE', `${repo}/state`));
   writeFileSync(join(repo, 'q.md'), '1. Is it right?\n');
   sh('git add -A && git commit -qm one');
+  const handoff = yaml.replaceAll('$STATE', `${repo}/state`).match(/^handoff_dir: (.+)$/m)?.[1];
+  const brief = handoff ? join(handoff, 'briefs/q.md') : join(repo, 'q.md');
+  if (handoff) {
+    mkdirSync(join(handoff, 'briefs'), { recursive: true });
+    writeFileSync(brief, '1. Is it right?\n');
+  }
   const fake = mkdtempSync(join(tmpdir(), 'lc-tmux-'));
   writeFileSync(join(fake, 'tmux'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >>"${fake}/calls"
@@ -43,7 +49,8 @@ exit 0
     pane: (text) => writeFileSync(join(fake, 'pane'), text),
     windows: (text) => writeFileSync(join(fake, 'windows'), text),
     lc: (...args) => run('node', [GATE, ...args]),
-    spawn: (dir, cwd) => run(join(KIT, 'bin/lc-spawn'), ['s1', dir, join(repo, 'q.md')], cwd),
+    brief,
+    spawn: (dir, cwd) => run(join(KIT, 'bin/lc-spawn'), ['s1', dir, brief], cwd),
     bin: (name, args, more = {}) => spawnSync(join(KIT, 'bin', name), args, { cwd: repo, encoding: 'utf8', env: { ...env, ...more } }),
   };
 }
@@ -495,7 +502,7 @@ test('lc-park writes the resume point beside the brief and closes the window; lc
   f.windows('@7\ts1\n');
   const p = f.bin('lc-park', ['s1', '--resume', 'waits for the parent PR; then rerun the gate']);
   assert.equal(p.status, 0, p.stderr);
-  assert.match(readFileSync(join(f.repo, 'q.resume.md'), 'utf8'), /waits for the parent PR; then rerun the gate/);
+  assert.match(readFileSync(f.brief.replace(/\.md$/, '.resume.md'), 'utf8'), /waits for the parent PR; then rerun the gate/);
   assert.match(f.calls(), /^kill-window -t @7$/m);
   assert.match(f.bin('lc-park', ['resume', 's1']).stderr, /still has a window/);
   f.windows('');

@@ -48,11 +48,13 @@ git init -q --bare ${base}/origin.git && git remote add origin ${base}/origin.gi
   const fake = mkdtempSync(join(tmpdir(), 'lc-tmux-'));
   writeFileSync(join(fake, 'tmux'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${fake}/calls"\ncase "$1" in new-window|new-session) echo @1 ;; esac\nexit 0\n`, { mode: 0o755 });
   const env = { ...process.env, PATH: `${fake}:${KIT}/bin:${process.env.PATH}`, LC_TRUST_WAIT: '0', LC_OPEN_TAB: '', LC_GATE_STEP: '' };
-  const bin = (name, args) => spawnSync(join(KIT, 'bin', name), args, { cwd: repo, encoding: 'utf8', env });
+  const bin = (name, args, more = {}) => spawnSync(join(KIT, 'bin', name), args, { cwd: repo, encoding: 'utf8', env: { ...env, ...more } });
   return {
     base, repo, handoff, sh,
     kickoff: (...args) => bin('lc-kickoff', args),
-    spawn: (brief, dir = repo) => bin('lc-spawn', ['s1', dir, brief]),
+    bin,
+    calls: () => readFileSync(join(fake, 'calls'), 'utf8'),
+    spawn: (brief, dir = repo, more) => bin('lc-spawn', ['s1', dir, brief], more),
     spawned: () => existsSync(join(fake, 'calls')) && /^new-(window|session)/m.test(readFileSync(join(fake, 'calls'), 'utf8')),
   };
 }
@@ -123,13 +125,44 @@ test('rigor: critical is copied only from a plan section that has that line', ()
   assert.doesNotMatch(read('pr-c'), /^rigor: critical$/m);
 });
 
-test('a brief outside <handoff_dir>/kickoffs/ needs no stamp', () => {
+test('an unstamped brief outside <handoff_dir>/briefs/ is refused, wherever it is', () => {
   const f = fixture();
-  const brief = join(f.base, 'gate-brief.md');
-  writeFileSync(brief, '# Gate step pr/x/review\n');
-  const r = f.spawn(brief);
-  assert.equal(r.status, 0, r.stderr);
+  for (const brief of [join(f.handoff, 'kickoffs-old/x.md'), join(f.base, 'x.md')]) {
+    mkdirSync(join(brief, '..'), { recursive: true });
+    writeFileSync(brief, '# Investigate the flaky test\n');
+    const r = f.spawn(brief);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /hand-edited or hand-written/);
+    assert.ok(r.stderr.includes(`a brief that is not lc-kickoff's goes in ${join(f.handoff, 'briefs')}/`), r.stderr);
+  }
+  assert.equal(f.spawned(), false);
+});
+
+test("a brief under <handoff_dir>/briefs/, the board keeper's brief and a gate session's brief start unstamped", () => {
+  const f = fixture();
+  const briefs = join(f.handoff, 'briefs/kit-fix.md');
+  const keeper = join(f.handoff, 'board/keeper-brief.md');
+  const gate = join(f.base, 'gate-brief.md');
+  for (const b of [briefs, keeper, gate]) {
+    mkdirSync(join(b, '..'), { recursive: true });
+    writeFileSync(b, '# A brief\n');
+  }
+  for (const [b, env] of [[briefs], [keeper], [gate, { LC_GATE_STEP: 'pr/x/review' }]]) {
+    const r = f.spawn(b, f.repo, env);
+    assert.equal(r.status, 0, `${b}: ${r.stderr}`);
+  }
   assert.equal(f.spawned(), true);
+});
+
+test('lc-park resume of a stamped kickoff starts it again', () => {
+  const f = fixture();
+  assert.equal(f.kickoff('pr-a', join(f.handoff, 'plans/s1.md#pr-a')).status, 0);
+  mkdirSync(join(f.handoff, 'board'), { recursive: true });
+  assert.equal(f.spawn(join(f.handoff, 'kickoffs/pr-a.md')).status, 0);
+  assert.equal(f.bin('lc-park', ['s1', '--resume', 'waits for pr-b']).status, 0);
+  const r = f.bin('lc-park', ['resume', 's1']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(f.calls().match(/^new-(window|session)/gm).length, 2);
 });
 
 test('a project file without merge.pr is refused: the kickoff would carry no merge command', () => {

@@ -67,7 +67,7 @@ The full usage is at the top of [`gate/gate.mjs`](../gate/gate.mjs).
 | `lc-gate merge pr [branch]` | The one way a stage enters the default branch, one at a time: updates a behind branch (a conflict stops it), waits for the `checks` step on the head (`LC_GATE_MERGE_WAIT` seconds, 1800), requires every record, then `gh pr merge --merge --match-head-commit` with the `Verified-By` trailer |
 | `lc-gate run ready [branch]` | The ready gate at the PR's head; `lc-ready` runs it |
 | `lc-ready` | The owner's one way to report code-ready: refuses unless the head is pushed, a ready PR into the stage branch exists and the design receipt has its sections; then walks the ready gate, tells the lead, logs and requests a lane |
-| `lc-kickoff <name> <plan>#<pr id>` | Writes the kickoff from `templates/kickoff.md`, the project file and the plan section, and makes the worktree; `lc-spawn` refuses a kickoff edited by hand |
+| `lc-kickoff <name> <plan>#<pr id>` | Writes the kickoff from `templates/kickoff.md`, the project file and the plan section, and makes the worktree; `lc-spawn` refuses a kickoff edited by hand, and any other unstamped brief: non-PR briefs (kit work, investigations) go in `<handoff_dir>/briefs/` |
 | `lc-lane request\|release <who>` · `status` | Stack lanes: a FIFO queue, ports checked before a grant, the next in line told on release |
 | `lc-tell <session\|lead> "<line>"` | One line to a session: logged in `<handoff_dir>/tell.log` and typed into its window; `lead` is `sessions.lead`, and a line to the lead is never refused (`lc-tell inbox [--wait]` reads it) |
 | `lc-log "<line>"` | One line in `board.running_log`, stamped with the time and the sender |
