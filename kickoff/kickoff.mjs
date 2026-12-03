@@ -52,11 +52,11 @@ export function planSection(text, id) {
 
 function parseArgs(argv) {
   const [name, pointer, ...rest] = argv;
-  const usage = 'usage: lc-kickoff <name> <plan file>#<section id> [--worktree <dir>] [--branch <b>] [--lane <n>]';
+  const usage = 'usage: lc-kickoff <name> <plan file>#<section id> [--worktree <dir>] [--branch <b>]';
   if (!name || !pointer) refuse(usage);
   const opts = {};
   for (let i = 0; i < rest.length; i += 2) {
-    const key = { '--worktree': 'worktree', '--branch': 'branch', '--lane': 'lane' }[rest[i]];
+    const key = { '--worktree': 'worktree', '--branch': 'branch' }[rest[i]];
     if (!key || rest[i + 1] === undefined) refuse(usage);
     opts[key] = rest[i + 1];
   }
@@ -98,9 +98,7 @@ export function kickoff(argv, cwd = process.cwd()) {
     stage_branch: conf['stage.branch'],
     design: join(handoff, 'designs', `${args.name}.md`),
     receipt: receiptRule(),
-    lane: args.lane
-      ? `\`${args.lane}\`: take it with \`lc-lane request\` before a stack comes up, give it back with \`lc-lane release\``
-      : 'none named: `lc-lane request` grants one when you need a stack, `lc-lane release` gives it back',
+    lane: `\`lc-lane request ${args.name}\` before a stack comes up, \`lc-lane release ${args.name}\` after`,
     merge: conf['merge.pr'],
     handoff,
     agents: conf['docs.agents'] || 'AGENTS.md',

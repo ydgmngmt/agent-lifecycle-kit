@@ -58,7 +58,7 @@ Per stage: the lead plans, cuts the stage branch and starts an owner session per
 | Strength | Who | What it refuses |
 | --- | --- | --- |
 | Host refuses | Branch protection set by `lc-gate protect`, on the default branch and each stage branch | A merge while a required check is red or missing, a push to either branch, administrators skipping either |
-| Local hook refuses | The plugin hook | A merge into the default branch without the stage exit's records; into a stage branch without the ready gate's records, or by another command than `merge.pr`; a subagent started without the `worker.md` line |
+| Local hook refuses | The plugin hook | A merge into the default branch without the stage exit's records; into a stage branch without the ready gate's records, or by another command than `merge.pr`; a subagent started without the `worker.md` line. After a compaction or resume, a hook gives the session `adlc-mode` back |
 | Independent record | The runner, a CI run, the host's checks or a separate session | A step its author wants to mark done on their own word |
 | Owner reads | The owner, in a pull request of its own, for the files in `protected_files` | A change loosening the rules that judge it; CI judges each change by the base branch's copy |
 | Author's own word | Nobody: never a gate step | Nothing; `lc-gate enforcement` flags it |

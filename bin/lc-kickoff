@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 # Write a PR owner's kickoff from templates/kickoff.md, .agents/project.yaml and one plan section, stamped
 # with its hash; create the worktree off origin/<stage.branch> when it does not exist (kickoff/kickoff.mjs).
-# Usage: lc-kickoff <name> <plan file>#<section id> [--worktree <dir>] [--branch <b>] [--lane <n>]
+# Usage: lc-kickoff <name> <plan file>#<section id> [--worktree <dir>] [--branch <b>]
 exec node "$(dirname "$(dirname "$(readlink -f "$0")")")/kickoff/kickoff.mjs" "$@"

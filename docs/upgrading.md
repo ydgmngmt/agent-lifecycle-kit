@@ -106,7 +106,8 @@ The kit is rebuilt on pstack. Read the [README](../README.md) and the `lifecycle
 The steps sessions forgot are now done or refused by tools. Run `./install.sh` again: it links every `bin/lc-*`.
 
 - **PR exit gate:** copy `gate_ready_mode`, `gate_ready:` and `merge.pr` from `templates/project.yaml`, and `run-lane.md` and `audit-lane.md` from `templates/review/` beside the other question files. Set `merge.pr` to the project's own merge command. The hook then refuses a merge into a stage branch without the ready gate's records at the head, or with other flags.
-- **`lc-ready`:** the owner's one way to report code-ready. It needs the design receipt at `<handoff_dir>/designs/<session>.md` with the sections the kickoff names.
+- **`lc-ready`:** the owner's one way to report code-ready. It needs the design receipt at `<handoff_dir>/designs/<session>.md` with the sections the kickoff names, `## Deslop` and `## No-comments` among them.
+- **Reload after compaction:** a `SessionStart` hook (`compact`, `resume`) gives a session in a project repository the adlc-mode skill and the `worker.md` line again.
 - **`lc-kickoff`:** writes each kickoff; `lc-spawn` refuses a kickoff in `<handoff_dir>/kickoffs/` written or edited by hand.
 - **`lc-lane`:** set `lanes.ports`; drop any lane ledger of your own.
 - **`lc-tell lead`** is never refused; the lead watches `lc-tell inbox --wait`. **`lc-board outcome`** archives the question.
