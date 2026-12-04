@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../board/config.mjs';
 import { RECEIPT } from '../kickoff/kickoff.mjs';
-import { KIT, gateDir, parseSteps, readRecords, writeJson } from './gate.mjs';
+import { KIT, gateDir, hostChecks, parseSteps, readRecords, writeJson } from './gate.mjs';
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -101,6 +101,49 @@ export function lanesListed(text) {
   return false;
 }
 
+const pause = (s) => spawnSync('sleep', [String(s)]);
+
+function updateBehind(top, cfg) {
+  const stage = cfg.conf['stage.branch'];
+  const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], top).out;
+  const head = sh('git', ['rev-parse', 'HEAD'], top).out;
+  if (!branch || branch === 'HEAD' || sh('git', ['status', '--porcelain'], top).out) return;
+  if (!sh('git', ['fetch', '-q', 'origin', branch, stage], top).ok) return;
+  if (sh('git', ['rev-parse', `refs/remotes/origin/${branch}`], top).out !== head) return;
+  if (sh('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${stage}`, head], top).status !== 1) return;
+  const view = sh('gh', ['pr', 'view', '--json', 'number,state'], top);
+  let pr = null;
+  try {
+    pr = view.ok ? JSON.parse(view.out) : null;
+  } catch {
+    pr = null;
+  }
+  if (!pr?.number || pr.state !== 'OPEN') return;
+  const byHand = `merge it by hand (git merge origin/${stage}, never a rebase), push, and run lc-ready again; nothing was run or told`;
+  console.log(`${branch} is behind ${stage}: gh pr update-branch ${pr.number} merges it in (never a rebase)`);
+  const u = sh('gh', ['pr', 'update-branch', String(pr.number)], top);
+  if (!u.ok) refuse(`lc-ready: GitHub would not merge ${stage} into ${branch} (${u.err || u.out || `exit ${u.status}`}); ${byHand}`);
+  let now = head;
+  for (let i = 0; i < 20 && now === head; i++) {
+    if (i) pause(Number(process.env.LC_READY_POLL ?? 3));
+    sh('git', ['fetch', '-q', 'origin', branch], top);
+    now = sh('git', ['rev-parse', `refs/remotes/origin/${branch}`], top).out;
+  }
+  if (now === head) refuse(`lc-ready: updated ${branch} on the host, but origin/${branch} is still ${head.slice(0, 12)}; run lc-ready again`);
+  if (!sh('git', ['merge', '--ff-only', '-q', `refs/remotes/origin/${branch}`], top).ok) refuse(`lc-ready: origin/${branch} ${now.slice(0, 12)} does not fast-forward ${branch}; ${byHand}`);
+  console.log(`updated ${branch} from ${stage}: head ${now.slice(0, 12)}; lane records carry across a merge of ${stage} alone`);
+  if (!cfg.conf['ci.required_checks']) return;
+  const until = Date.now() + Number(process.env.LC_READY_CHECKS_WAIT ?? 1800) * 1000;
+  let r = hostChecks(cfg, now);
+  while (r.wait && Date.now() < until) {
+    pause(Number(process.env.LC_READY_POLL ?? 15));
+    r = hostChecks(cfg, now);
+  }
+  if (r.wait) refuse(`lc-ready: ${r.wait}, still after LC_READY_CHECKS_WAIT; run lc-ready again once they finish; nothing was told`);
+  if (r.status === 'fail') refuse(`lc-ready: the checks failed at ${now.slice(0, 12)} after the update (${r.reason}) ${r.evidence}; nothing was told`);
+  console.log(`checks passed at ${now.slice(0, 12)}`);
+}
+
 function preconditions(top, conf, handoff, session) {
   const stage = conf['stage.branch'];
   const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], top).out;
@@ -147,6 +190,7 @@ export function ready(cwd = process.cwd()) {
   if (!cfg.conf['stage.branch']) refuse(`lc-ready: no stage.branch in ${top}/.agents/project.yaml`);
   if (!cfg.handoffDir) refuse(`lc-ready: no handoff_dir in ${top}/.agents/project.yaml`);
   const handoff = isAbsolute(cfg.handoffDir) ? cfg.handoffDir : join(top, cfg.handoffDir);
+  updateBehind(top, cfg);
   const { branch, head, pr } = preconditions(top, cfg.conf, handoff, session);
   const sha12 = head.slice(0, 12);
   const dir = gateDir({ ...cfg, handoffDir: handoff }, 'ready', branch);

@@ -57,7 +57,7 @@ git checkout -q -b feat && echo a > a.txt && git add a.txt && git commit -qm wor
   const fake = join(base, 'bin');
   mkdirSync(fake);
   const logger = (name, extra = '') => writeFileSync(join(fake, name), `#!/bin/sh\necho "${name} $*" >> "${fake}/calls"\n${extra}exit 0\n`, { mode: 0o755 });
-  logger('gh', `case "$*" in *"pr view"*) cat "${fake}/view.json" ;; *"pr comment"*) echo https://example.invalid/pull/7#c ;; esac\n`);
+  logger('gh', `case "$*" in *"pr view"*) cat "${fake}/view.json" ;; *"pr comment"*) echo https://example.invalid/pull/7#c ;; *"pr update-branch"*) sh "${fake}/update.sh" ;; esac\n`);
   logger('tmux', 'case "$1" in new-window|new-session) echo @9 ;; capture-pane) echo working ;; esac\n');
   for (const n of ['lc-tell', 'lc-log', 'lc-board', 'lc-lane']) logger(n);
   const view = (more = {}) => writeFileSync(join(fake, 'view.json'), JSON.stringify({ number: 7, isDraft: false, state: 'OPEN', baseRefName: 'stage/s1', headRefOid: sh('git rev-parse HEAD'), ...more }));
@@ -131,6 +131,26 @@ test('4 Dec: a PR whose Verification section or plan section claims a criterion 
   writeFileSync(plan, '# Stage 1\n\n## pr-1\n\nMoves s1-AC1.\n\n## pr-2\n\nMoves s1-AC9.\n');
   const ok = f.ready();
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
+test('4 Dec: a PR behind its stage branch is updated with gh pr update-branch, a merge, and the lane records carry to the new head', () => {
+  const f = fixture();
+  const old = f.sh('git rev-parse HEAD');
+  const clone = join(f.base, 'host');
+  f.sh(`git clone -q ${f.base}/origin.git ${clone} && cd ${clone} && git config user.name t && git config user.email t@t && git checkout -q stage/s1 && echo s > s.txt && git add s.txt && git commit -qm sibling && git push -q origin stage/s1`);
+  writeFileSync(join(f.base, 'bin/update.sh'), `cd ${clone} && git fetch -q origin && git checkout -q feat && git merge -q --no-edit origin/stage/s1 && git push -q origin feat\nprintf '{"number":7,"isDraft":false,"state":"OPEN","baseRefName":"stage/s1","headRefOid":"%s"}' "$(git rev-parse HEAD)" > ${f.base}/bin/view.json\n`);
+  mkdirSync(join(f.gate, 'records'), { recursive: true });
+  writeFileSync(join(f.gate, 'records/run-lane.json'), JSON.stringify({ step: 'run-lane', status: 'pass', sha: old, evidence: '/e', by: 'gate-feat-run-lane', at: new Date().toISOString(), reason: '', spawned: true }));
+  const r = f.ready({ LC_READY_POLL: '0' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(f.calls(), /^gh pr update-branch 7$/m);
+  assert.match(r.stdout, /feat is behind stage\/s1: gh pr update-branch 7 merges it in/);
+  const head = f.sh('git rev-parse HEAD');
+  assert.notEqual(head, old);
+  assert.equal(f.sh('git rev-parse HEAD^1'), old);
+  assert.match(r.stdout, /run-lane\s+session\s+PASS, by gate-feat-run-lane/);
+  assert.doesNotMatch(r.stdout, /started session gate-feat-run-lane/);
+  assert.deepEqual(f.tells(), [`lc-tell lead owner-1: code-ready PR #7 at ${head.slice(0, 12)}; ready gate started`]);
 });
 
 test('3 Dec: a draft PR is refused', () => {

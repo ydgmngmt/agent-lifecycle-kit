@@ -302,7 +302,16 @@ export function readyCurrent(repo, head, baseBranch) {
     }
     return memo.get(c);
   };
-  return (sha, step) => sha === head || (step?.kind === 'session' && Boolean(ref) && patchId(head) !== null && patchId(sha) === patchId(head));
+  const merges = ref && prCurrent(repo, head, { main: ref });
+  const mergedOnly = (sha) => {
+    try {
+      return merges(sha);
+    } catch (err) {
+      if (err instanceof GateError) return false;
+      throw err;
+    }
+  };
+  return (sha, step) => sha === head || (step?.kind === 'session' && Boolean(ref) && ((patchId(head) !== null && patchId(sha) === patchId(head)) || mergedOnly(sha)));
 }
 
 // --- state -------------------------------------------------------------------------------------

@@ -168,6 +168,23 @@ test('a pure rebase carries the lane records (same patch-id) but not the profile
   assert.match(changed.stderr, /audit-lane: recorded for/);
 });
 
+test('4 Dec: a merge of the stage branch alone carries the lane records even when a sibling changed lines beside the PR\'s; a commit of its own beside the merge carries none', () => {
+  const f = fixture(READY);
+  f.sh('git checkout -q stage/s1 && seq 1 10 > n.txt && git add n.txt && git commit -qm ten && git checkout -q feat && git merge -q --no-edit stage/s1 && sed -i s/^5$/five/ n.txt && git commit -qam five');
+  f.record('run-lane', 'pass');
+  f.record('audit-lane', 'pass');
+  writeFileSync(join(f.dir, 'gate.json'), JSON.stringify({ gate: 'ready', id: 'feat', candidate: f.sh('git rev-parse HEAD'), baseBranch: 'stage/s1' }));
+  f.sh('git checkout -q stage/s1 && sed -i s/^3$/three/ n.txt && git commit -qam three && git checkout -q feat && git merge -q --no-edit stage/s1');
+  const merged = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.equal(merged.status, 1);
+  assert.match(merged.stderr, /profile: missing/);
+  assert.doesNotMatch(merged.stderr, /lane/, merged.stderr);
+  f.sh('echo own > own.txt && git add own.txt && git commit -qm own');
+  const own = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.match(own.stderr, /run-lane: recorded for/);
+  assert.match(own.stderr, /audit-lane: recorded for/);
+});
+
 test('a session step runs on its on <model>/<effort>; on is refused on other kinds, and profiles.<name> must be set', () => {
   const f = fixture('handoff_dir: $STATE\ngate_ready:\n  run-lane: session q.md on sonnet/medium\n');
   const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
