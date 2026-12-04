@@ -220,6 +220,17 @@ test('4 Dec: a walk after --rerun audit-lane leaves the rerun session running wh
   assert.match(done.stdout, /audit-lane\s+session\s+PASS, by gate-feat-audit-lane; closed its window/, done.stdout);
 });
 
+test('4 Dec: the template\'s run lane is N/A, by the runner, for a diff outside paths.stack; the audit lane still runs', () => {
+  const tpl = readFileSync(join(KIT, 'templates/project.yaml'), 'utf8');
+  const line = tpl.match(/^  run-lane: .*$/m)[0].replace(/\s+#.*$/, '').replace('docs/review/run-lane.md', 'q.md').replace('after profile,rules', 'after profile');
+  assert.match(line, / if stack /);
+  const f = fixture(READY.replace(/^  run-lane: .*$/m, line).replace('gate_ready:', 'paths:\n  stack: src/**\ngate_ready:'));
+  const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(r.stdout, /run-lane\s+session\s+N\/A \(no file changed between [0-9a-f]{12} and [0-9a-f]{12} matches paths\.stack\)/, r.stdout + r.stderr);
+  assert.match(r.stdout, /started session gate-feat-audit-lane/);
+  assert.doesNotMatch(r.stdout, /started session gate-feat-run-lane/);
+});
+
 test('a session step runs on its on <model>/<effort>; on is refused on other kinds, and profiles.<name> must be set', () => {
   const f = fixture('handoff_dir: $STATE\ngate_ready:\n  run-lane: session q.md on sonnet/medium\n');
   const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
