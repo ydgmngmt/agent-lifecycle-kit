@@ -35,7 +35,10 @@
 // ready is gate_ready, judged on a pull request into a stage branch (a PR's exit: the profile stamp and
 // the swarm's lanes). gate_pr_mode and gate_ready_mode are off, observe or enforce.
 // A ready record holds at its exact commit; a session step's also at a commit whose patch against its
-// merge-base with the PR's base branch has the same git patch-id --stable (a pure rebase; readyCurrent).
+// merge-base with the PR's base branch has the same git patch-id --stable (a pure rebase), or when every
+// commit between is a merge of the PR's base branch with no hand-resolved line (prCurrent's rule; readyCurrent).
+// A new candidate closes each session step's live session bound to an earlier head whose record would not
+// hold; a live session started after its step's record (a --rerun) is waited for, not closed.
 // The ready gate's verdict, FAIL once a step fails at the candidate, else PASS (PASS+NOTES with a P3
 // row in a lane's findings) once every step holds, is written to verdicts/<sha>.json, posted once with
 // gh pr comment, told to gate.json's owner (--owner, else the first walker's LC_SESSION) and lc-logged.

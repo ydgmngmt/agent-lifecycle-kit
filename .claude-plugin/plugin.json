@@ -1,6 +1,6 @@
 {
   "name": "agent-lifecycle-kit",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "ADLC, the agent-driven development lifecycle, built on pstack: a plan step, a lead running pstack's autopilot with one owner session per pull request, host-enforced checks, a stage exit whose steps a runner walks and records, session tooling, and a bootstrap for new repositories.",
   "license": "MIT",
   "keywords": [

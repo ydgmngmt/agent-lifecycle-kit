@@ -16,7 +16,7 @@ Trunk is the stage branch. The queue is the stage's plan file: one item per PR s
    - **Run lane** (`run-lane`, on the `swarm workers` model): the rules and the flow scripts that cover the diff, and the load-bearing behavior live on a lane from `lc-lane`.
    - **Audit lane** (`audit-lane`, Opus high): the diff against the PR's plan section, and every receipt.
 
-   A pure rebase keeps the lanes' records (same patch-id); a fix gets follow-up lane reviews of the change since.
+   A pure rebase keeps the lanes' records (same patch-id), and so does a merge of the stage branch alone (an empty remerge-diff); a fix gets follow-up lane reviews of the change since. A PR left behind by a sibling's merge needs no hand merge: `lc-ready` runs `gh pr update-branch` and walks the gate at the new head. A new head closes the lane sessions still running for the old one.
 
    Block a PR only for a problem you can show, with a failing run at the head or a doc line the PR made wrong. A problem the PR's base already has, whether trunk or the PR below it in a stack, doesn't block unless the PR copies it or newly reaches it. Only a bug a user would hit, a failed gate, or a wrong shipped doc blocks, and everything else goes in a follow-up.
 5. **The owner merges only what you verified, tested on the trunk it lands on.** It merges with the command `merge.pr` names. The kit's hook refuses any other command, and a merge whose head the ready gate does not hold; the host refuses while a required check is red (`ci.required_checks`). Once the swarm's lanes have started, merge prep rebases onto current trunk, reports the new head, and waits for green CI.
