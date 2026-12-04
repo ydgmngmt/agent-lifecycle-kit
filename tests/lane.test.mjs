@@ -171,3 +171,26 @@ test('4 Dec (#13): lanes.ports supports offset expressions like {3101+lane*1000}
     assert.match(b.stdout, /^lane 1  unhealthy: port 56432 is inside an OS-reserved range 56383-56482$/m);
   }
 });
+
+test('4 Dec: a queued session gets a free lane at the next status once its port frees, and the lead hears why it waited', async () => {
+  const p = await freePort();
+  const f = fixture(`  list: [${p}]\n  ports: "{lane}"\n`);
+  f.windows('@1\torch\n@2\timpl-a\n');
+  const held = createServer();
+  await new Promise((ok) => held.listen({ port: p, host: '0.0.0.0' }, ok));
+  let a;
+  try {
+    a = f.lane('request', 'impl-a');
+  } finally {
+    await new Promise((ok) => held.close(ok));
+  }
+  assert.equal(a.status, 3, a.stderr);
+  assert.match(a.stdout, new RegExp(`^lane ${p} refused: port ${p} cannot be bound`, 'm'));
+  assert.match(f.tellLog(), new RegExp(`orch\\timpl-a waits for a lane while lane ${p} is free but refused: port ${p} cannot be bound`));
+  const s = f.lane('status');
+  assert.equal(s.status, 0, s.stderr);
+  assert.match(s.stdout, new RegExp(`^lane ${p} granted to impl-a, next in line$`, 'm'));
+  assert.equal(f.state().held[p].who, 'impl-a');
+  assert.deepEqual(f.state().queue, []);
+  assert.match(f.tellLog(), new RegExp(`impl-a\\tlane ${p} is yours`));
+});

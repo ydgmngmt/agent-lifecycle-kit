@@ -145,7 +145,7 @@ pinned_files: []                          # change only when a plan schedules it
 
 lanes:
   list: []                                # stack lanes for sessions; lc-lane grants them
-  ports: <the ports a lane's stack binds, {lane} for its number, e.g. 5{lane}432 3{lane}000>   # lc-lane checks them before a grant
+  ports: <the ports a lane's stack frees when it goes down, {lane} for its number, e.g. 3{lane}000; leave out ports of services kept up between runs>   # lc-lane checks them before a grant
   ci: <lane reserved for CI, if any>
   up: <command to bring a stack up on a lane>
 
