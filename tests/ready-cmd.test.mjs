@@ -193,7 +193,7 @@ test('a profile FAIL exits 1 with the log path and tells nobody', () => {
   assert.doesNotMatch(f.calls(), /^lc-(log|board|lane) /m);
 });
 
-test('the right path walks the gate, tells the lead, logs, notes the board and asks for a lane once; a rerun tells nobody', () => {
+test('the right path walks the gate, tells the lead, logs and notes the board once; a rerun tells nobody', () => {
   const f = fixture({ lanes: '[1, 2]' });
   const head = f.sh('git rev-parse HEAD').slice(0, 12);
   const r = f.ready();
@@ -202,7 +202,6 @@ test('the right path walks the gate, tells the lead, logs, notes the board and a
   assert.deepEqual(f.tells(), [`lc-tell lead owner-1: code-ready PR #7 at ${head}; ready gate started`]);
   assert.match(f.calls(), new RegExp(`^lc-log owner-1: code-ready PR #7 at ${head}; ready gate started$`, 'm'));
   assert.match(f.calls(), new RegExp(`^lc-board session owner-1 code-ready #7 ${head}$`, 'm'));
-  assert.match(f.calls(), /^lc-lane request owner-1$/m);
   assert.equal(JSON.parse(readFileSync(join(f.gate, 'gate.json'), 'utf8')).owner, 'owner-1');
   const before = f.calls();
   const again = f.ready();
@@ -211,26 +210,20 @@ test('the right path walks the gate, tells the lead, logs, notes the board and a
   assert.equal(f.calls().slice(before.length).match(/^lc-(tell|log|board|lane) /gm), null);
 });
 
-test('a queued lane request (lc-lane exit 3) counts as done: its queue line is printed and a rerun asks for no lane', () => {
-  const f = fixture({ lanes: '[1]' });
-  writeFileSync(join(f.base, 'bin/lc-lane'), `#!/bin/sh\necho "lc-lane $*" >> "${f.base}/bin/calls"\necho "queued: place 1 of 1"\nexit 3\n`, { mode: 0o755 });
+test('4 Dec: lc-ready never asks for a lane for the owner session, lanes listed or not', () => {
+  const f = fixture({ lanes: '[1, 2]' });
   const r = f.ready();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^queued: place 1 of 1$/m);
-  assert.doesNotMatch(r.stdout, /lc-lane request failed/);
-  assert.match(r.stdout, /tell, log, board, lane done/);
-  const before = f.calls();
-  assert.equal(f.ready().status, 0);
-  assert.doesNotMatch(f.calls().slice(before.length), /^lc-lane /m);
+  assert.match(r.stdout, /tell, log, board done/);
+  assert.doesNotMatch(f.calls(), /^lc-lane /m);
 });
 
-test('no lanes listed: no lane request; a failed tell is printed, not fatal, and the next lc-ready tries it again', () => {
+test('a failed tell is printed, not fatal, and the next lc-ready tries it again', () => {
   const f = fixture();
   writeFileSync(join(f.base, 'bin/lc-tell'), '#!/bin/sh\necho "no window lead" >&2\nexit 1\n', { mode: 0o755 });
   const r = f.ready();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /lc-tell lead failed, the next lc-ready tries again: no window lead/);
-  assert.doesNotMatch(f.calls(), /^lc-lane /m);
   writeFileSync(join(f.base, 'bin/lc-tell'), `#!/bin/sh\necho "lc-tell $*" >> "${f.base}/bin/calls"\n`, { mode: 0o755 });
   const before = f.calls();
   assert.equal(f.ready().status, 0);

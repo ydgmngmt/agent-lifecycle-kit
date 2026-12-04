@@ -87,20 +87,6 @@ function criteriaProblems(top, conf, ids) {
   return [none.length ? `the PR claims ${none.join(', ')} (its Verification section or plan section), and no flow script under ${folder} names ${none.length > 1 ? 'them' : 'it'} (lc-criteria): add the script, or drop the claim` : `lc-criteria failed: ${r.err || r.out}`];
 }
 
-export function lanesListed(text) {
-  const lines = text.split('\n');
-  const start = lines.findIndex((l) => /^lanes:\s*(#.*)?$/.test(l));
-  if (start < 0) return false;
-  for (let i = start + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
-    const m = lines[i].match(/^(\s+)list:\s*(.*?)\s*(#.*)?$/);
-    if (!m) continue;
-    if (m[2]) return m[2].replace(/^\[|\]$/g, '').trim() !== '';
-    const next = lines[i + 1] ?? '';
-    return /^\s+- \S/.test(next) && next.match(/^\s*/)[0].length > m[1].length;
-  }
-  return false;
-}
-
 const pause = (s) => spawnSync('sleep', [String(s)]);
 
 function updateBehind(top, cfg) {
@@ -210,12 +196,10 @@ export function ready(cwd = process.cwd()) {
   const marker = join(dir, 'code-ready', `${head}.json`);
   const done = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')).done : [];
   const line = `${session}: code-ready PR #${pr.number} at ${sha12}; ready gate started`;
-  const lanes = existsSync(join(top, '.agents/project.yaml')) && lanesListed(readFileSync(join(top, '.agents/project.yaml'), 'utf8'));
   const notes = [
     ['tell', 'lc-tell', ['lead', line]],
     ['log', 'lc-log', [line]],
     ['board', 'lc-board', ['session', session, `code-ready #${pr.number} ${sha12}`]],
-    ...(lanes ? [['lane', 'lc-lane', ['request', session]]] : []),
   ];
   const env = { ...process.env, PATH: `${process.env.PATH}:${join(KIT, 'bin')}` };
   const now = [...done];
@@ -223,7 +207,6 @@ export function ready(cwd = process.cwd()) {
     if (done.includes(key)) continue;
     const r = sh(cmd, args, top, env);
     if (r.missing) console.log(`${cmd} is missing`);
-    else if (key === 'lane' && r.status === 3) console.log(r.out);
     else if (!r.ok) {
       console.log(`${cmd} ${args[0]} failed, the next lc-ready tries again: ${r.err || r.out || `exit ${r.status}`}`);
       continue;
