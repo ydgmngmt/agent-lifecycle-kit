@@ -5,7 +5,8 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../board/config.mjs';
 import { RECEIPT } from '../kickoff/kickoff.mjs';
-import { KIT, gateDir, hostChecks, parseSteps, readRecords, writeJson } from './gate.mjs';
+import { KIT, gateDir, globRe, hostChecks, parseSteps, readRecords, writeJson } from './gate.mjs';
+import { sectionProblem, shapes } from '../templates/ci/pr-body-check.mjs';
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -130,6 +131,29 @@ function updateBehind(top, cfg) {
   console.log(`checks passed at ${now.slice(0, 12)}`);
 }
 
+function prBodyProblems(top, conf, stage, head, body) {
+  const heading = conf['pr_body.heading'];
+  const [file, anchor] = (conf['pr_body.shapes'] ?? '').split('#');
+  if (!heading || !file || !anchor) return [];
+  const diff = sh('git', ['diff', '--name-only', `refs/remotes/origin/${stage}...${head}`], top);
+  let touched = diff.ok ? diff.out.split('\n').filter(Boolean) : [];
+  const key = conf['pr_body.if'];
+  if (key) {
+    const globs = (conf[`paths.${key}`] ?? '').split(/[\s,]+/).filter(Boolean).map(globRe);
+    if (!globs.length) return [];
+    touched = touched.filter((f) => globs.some((re) => re.test(f)));
+    if (!touched.length) return [];
+  }
+  const baseFile = sh('git', ['show', `refs/remotes/origin/${stage}:${file}`], top);
+  const headFile = baseFile.ok ? baseFile : sh('git', ['show', `${head}:${file}`], top);
+  const accepted = shapes(headFile.ok ? headFile.out : '', anchor);
+  if (!accepted.length) return [];
+  const problem = sectionProblem(body ?? '', heading, accepted);
+  if (!problem) return [];
+  const sample = `${touched.slice(0, 5).join(', ')}${touched.length > 5 ? ', …' : ''}`;
+  return [`PR body: ${problem} (diff touches ${sample}; accepted lines in ${file}#${anchor}: ${accepted.join(' | ')})`];
+}
+
 function preconditions(top, conf, handoff, session) {
   const stage = conf['stage.branch'];
   const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], top).out;
@@ -156,6 +180,7 @@ function preconditions(top, conf, handoff, session) {
     if (pr.isDraft) problems.push(`PR #${pr.number} is a draft: gh pr ready ${pr.number}`);
     if (pr.baseRefName !== stage) problems.push(`PR #${pr.number} goes into ${pr.baseRefName}, not the stage branch ${stage}: gh pr edit ${pr.number} --base ${stage}`);
     if (pr.headRefOid !== head) problems.push(`PR #${pr.number}'s head is ${String(pr.headRefOid).slice(0, 12)}, HEAD is ${head.slice(0, 12)}`);
+    problems.push(...prBodyProblems(top, conf, stage, head, pr.body));
   }
   const pointer = kickoffLine(handoff, session, 'Plan section');
   const hash = pointer?.lastIndexOf('#') ?? -1;
