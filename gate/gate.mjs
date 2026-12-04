@@ -657,6 +657,12 @@ async function walk(repo, [gate, idArg], flags) {
     const holds = had.filter((s) => current(g.records[s.id].sha, s)).map((s) => s.id);
     const not = had.filter((s) => !holds.includes(s.id)).map((s) => s.id);
     console.log(`new candidate ${sha.slice(0, 12)} (was ${g.state.candidate.slice(0, 12)}): ${holds.length ? `records that hold: ${holds.join(', ')}` : 'no record holds'}; ${not.length ? `that do not: ${not.join(', ')} (each reruns, or the lead carries it with lc-gate record … --carry --reason)` : 'none that does not'}`);
+    for (const s of g.steps.filter((x) => x.kind === 'session' && !current(g.state.candidate, x))) {
+      const name = sessionName({ id }, s);
+      if (existsSync(join(g.dir, 'briefs', `${s.id}-${sha.slice(0, 12)}.md`)) || !liveWindow(g.cfg, name)) continue;
+      closeWindow(g.cfg, name);
+      console.log(`closed ${name}, a session for the earlier head ${g.state.candidate.slice(0, 12)}, and released its lane or queue place`);
+    }
   }
   const owner = GATES[gate].verdict ? ownerOf(g.state, flags) : null;
   writeJson(join(g.dir, 'gate.json'), { gate, id, candidate: sha, base, ...(branch ? { baseBranch: branch } : {}), ...(owner ? { owner } : {}) });

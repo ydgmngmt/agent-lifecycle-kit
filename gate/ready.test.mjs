@@ -50,6 +50,7 @@ printf '%s\\n' "$*" >> "${fake}/tmux.log"
 case "$1" in
   new-window|new-session) echo @9 ;;
   capture-pane) echo working ;;
+  list-windows) cat "${fake}/windows" 2>/dev/null ;;
 esac
 exit 0
 `, { mode: 0o755 });
@@ -183,6 +184,21 @@ test('4 Dec: a merge of the stage branch alone carries the lane records even whe
   const own = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
   assert.match(own.stderr, /run-lane: recorded for/);
   assert.match(own.stderr, /audit-lane: recorded for/);
+});
+
+test('4 Dec: a new head closes the run lane still running for the earlier head and releases its queue place', () => {
+  const f = fixture(`${READY}lanes:\n  list: [1]\n`);
+  const lane = (...a) => spawnSync(join(KIT, 'bin/lc-lane'), a, { cwd: f.repo, encoding: 'utf8', env: { ...process.env, PATH: `${f.fake}:${process.env.PATH}` } });
+  const first = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(first.stdout, /started session gate-feat-run-lane/, first.stdout + first.stderr);
+  writeFileSync(join(f.fake, 'windows'), '@9\tgate-feat-run-lane\n@8\tgate-feat-audit-lane\n');
+  assert.equal(lane('request', 'owner-2').status, 0);
+  assert.equal(lane('request', 'gate-feat-run-lane').status, 3);
+  f.sh('echo b > a.txt && git commit -qam fix');
+  const next = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(next.stdout, /closed gate-feat-run-lane, a session for the earlier head [0-9a-f]{12}/, next.stdout + next.stderr);
+  assert.match(readFileSync(join(f.fake, 'tmux.log'), 'utf8'), /^kill-window -t @9$/m);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.repo, 'state/lanes/state.json'), 'utf8')).queue, []);
 });
 
 test('a session step runs on its on <model>/<effort>; on is refused on other kinds, and profiles.<name> must be set', () => {
