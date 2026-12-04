@@ -151,3 +151,23 @@ test('the statechart invariants hold over a random run of requests and releases'
     if (op === 'release' && freed && before.queue.length) assert.equal(s.held[freed].who, before.queue[0].who, 'release grants the queue head');
   }
 });
+
+test('4 Dec (#13): lanes.ports supports offset expressions like {3101+lane*1000} and {lane*1000+55432}', async () => {
+  const p = await freePort();
+  const step = p < 56432 ? 56432 - p : 1000;
+  const target = p + step;
+  const base = target === 56432 ? p : 55432;
+  const s = target === 56432 ? step : 1000;
+  const f = fixture(`  list: [0, 1]\n  ports: "{${base}+lane*${s}} {lane*${s}+${base}}"\n`, { netsh: true });
+  if (target === 56432) {
+    const a = f.lane('request', 'impl-a');
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.equal(a.stdout, 'lane 0\n');
+    const b = f.lane('request', 'impl-b');
+    assert.equal(b.status, 3, b.stdout + b.stderr);
+    assert.match(b.stdout, /^lane 1 refused: port 56432 is inside an OS-reserved range 56383-56482$/m);
+  } else {
+    const b = f.lane('status');
+    assert.match(b.stdout, /^lane 1  unhealthy: port 56432 is inside an OS-reserved range 56383-56482$/m);
+  }
+});

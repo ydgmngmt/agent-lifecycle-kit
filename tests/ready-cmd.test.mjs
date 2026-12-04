@@ -235,3 +235,20 @@ test('the kickoff template and lc-ready read the receipt sections from one list'
   assert.match(template, /\{\{receipt\}\}/);
   for (const s of RECEIPT) assert.doesNotMatch(template, new RegExp(s.name));
 });
+
+test('4 Dec: a PR touching paths.<pr_body.if> without pr_body.heading is refused locally by lc-ready', () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, 'tool-fit.md'), '# Tool fit\n\n## Accepted lines\n\n```\n- I will call <fn> (<docs>) for <what>\nno new mechanism\n```\n');
+  writeFileSync(join(f.repo, '.agents/project.yaml'), `${readFileSync(join(f.repo, '.agents/project.yaml'), 'utf8')}paths:\n  mechanism: packages/**\npr_body:\n  heading: Tool fit\n  if: mechanism\n  shapes: tool-fit.md#accepted-lines\n`);
+  f.sh('mkdir -p packages/model && echo "export const x = 1;" > packages/model/prompt.ts && git add -A && git commit -qm prompt && git push -q origin feat');
+  f.view({ body: '## Why\n\nFix prompt.\n\n## Verification\n\nPass.\n' });
+  const r = f.ready();
+  refused(r, /the PR body has no `## Tool fit` section/);
+  assert.match(r.stderr, /packages\/model\/prompt\.ts/);
+  assert.deepEqual(f.tells(), []);
+  f.view({ body: '## Why\n\nFix prompt.\n\n## Tool fit\n\nnot an accepted shape\n' });
+  refused(f.ready(), /none of the accepted shapes/);
+  f.view({ body: '## Why\n\nFix prompt.\n\n## Tool fit\n\nno new mechanism\n' });
+  const ok = f.ready();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});

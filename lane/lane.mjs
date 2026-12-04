@@ -44,10 +44,27 @@ const bind = (port) =>
     s.listen({ port, host: '0.0.0.0', exclusive: true }, () => s.close(() => done(null)));
   });
 
+function expandPort(template, lane) {
+  const n = Number(lane);
+  const replaced = template.replace(/\{([^}]+)\}/g, (_, raw) => {
+    const expr = raw.replace(/\s+/g, '');
+    if (expr === 'lane') return String(lane);
+    if (!Number.isInteger(n)) return 'NaN';
+    let m;
+    if ((m = expr.match(/^(\d+)\+lane\*(\d+)$/))) return String(Number(m[1]) + n * Number(m[2]));
+    if ((m = expr.match(/^lane\*(\d+)\+(\d+)$/))) return String(n * Number(m[1]) + Number(m[2]));
+    if ((m = expr.match(/^(\d+)\+lane$/))) return String(Number(m[1]) + n);
+    if ((m = expr.match(/^lane\+(\d+)$/))) return String(n + Number(m[1]));
+    if ((m = expr.match(/^lane\*(\d+)$/))) return String(n * Number(m[1]));
+    return 'NaN';
+  });
+  return Number(replaced);
+}
+
 const reasons = {};
 async function health(lane) {
   for (const t of templates) {
-    const port = Number(t.replaceAll('{lane}', lane));
+    const port = expandPort(t, lane);
     if (!Number.isInteger(port) || port < 1 || port > 65535) return `lanes.ports "${t}" gives no port for lane ${lane}`;
     const r = reservedRanges().find(([a, b]) => port >= a && port <= b);
     if (r) return `port ${port} is inside an OS-reserved range ${r[0]}-${r[1]}`;
