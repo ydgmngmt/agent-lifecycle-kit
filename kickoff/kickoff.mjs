@@ -10,8 +10,6 @@ const STAMP = /^<!-- lc-kickoff sha256:([0-9a-f]{64}) -->$/;
 const RIGOR = 'rigor: critical';
 
 export const RECEIPT = [
-  { name: 'Architect output' },
-  { name: 'Owner module' },
   { name: 'Rejected alternatives' },
   { name: 'Principle leaves read', paths: true },
   { name: 'Statechart', na: true },

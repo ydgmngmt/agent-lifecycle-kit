@@ -83,7 +83,7 @@ test("a generated kickoff carries merge.pr's command, the worker line, the plan 
   assert.doesNotMatch(text, /--squash|\{\{/);
   assert.ok(text.includes(`${join(f.handoff, 'plans/s1.md')}#pr-a`));
   assert.ok(text.includes(join(f.handoff, 'designs/pr-a.md')));
-  assert.match(text, /Architect output, Owner module, Rejected alternatives, Principle leaves read, Statechart, Screen properties/);
+  assert.match(text, /the `##` sections Rejected alternatives, Principle leaves read, Statechart, Screen properties/);
   assert.match(text, /`lc-ready`, nothing else/);
   assert.match(lines.at(-1), /^<!-- lc-kickoff sha256:[0-9a-f]{64} -->$/);
   const wt = join(f.base, 'app-wt/pr-a');

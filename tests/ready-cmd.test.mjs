@@ -26,8 +26,6 @@ function receipt(base, drop = [], extra = '') {
   const leaf = join(base, 'leaf.md');
   writeFileSync(leaf, 'a principle\n');
   const body = {
-    'Architect output': 'One store, one writer.',
-    'Owner module': 'src/store.ts',
     'Rejected alternatives': '| A second store | two writers |',
     'Principle leaves read': `- ${leaf}: one writer`,
     Statechart: 'n/a: no concurrent state',
