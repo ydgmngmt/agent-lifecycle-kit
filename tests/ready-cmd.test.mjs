@@ -113,6 +113,26 @@ test('a Deslop or No-comments entry that reads TODO, TBD, to do or pending, or n
   }
 });
 
+test('4 Dec: a PR whose Verification section or plan section claims a criterion no flow script names is refused', () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.agents/project.yaml'), `${readFileSync(join(f.repo, '.agents/project.yaml'), 'utf8')}docs:\n  verification: flows/\n`);
+  f.sh('mkdir -p flows && echo "// decides s1-AC1" > flows/order.flow.ts && git add -A && git commit -qm flows && git push -q origin feat');
+  f.view({ body: '## Why\n\nOrders.\n\n## Verification\n\n- flows/order.flow.ts decides s1-AC1 and s1-AC2\n' });
+  const r = f.ready();
+  refused(r, /the PR claims s1-AC2 \(its Verification section or plan section\), and no flow script under flows\/ names it \(lc-criteria\)/);
+  assert.doesNotMatch(r.stderr, /s1-AC1/);
+  const plan = join(f.base, 'handoff/plans/s1.md');
+  mkdirSync(join(f.base, 'handoff/plans'), { recursive: true });
+  writeFileSync(plan, '# Stage 1\n\n## pr-1\n\nOrders. Moves s1-AC1, s1-AC3.\n\n## pr-2\n\nMoves s1-AC9.\n');
+  mkdirSync(join(f.base, 'handoff/kickoffs'), { recursive: true });
+  writeFileSync(join(f.base, 'handoff/kickoffs/owner-1.md'), `# Orders\n\n- Plan section: \`${plan}#pr-1\`. Read it first\n`);
+  f.view({ body: '## Verification\n\n- s1-AC1\n' });
+  refused(f.ready(), /the PR claims s1-AC3 \(/);
+  writeFileSync(plan, '# Stage 1\n\n## pr-1\n\nMoves s1-AC1.\n\n## pr-2\n\nMoves s1-AC9.\n');
+  const ok = f.ready();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
 test('3 Dec: a draft PR is refused', () => {
   const f = fixture();
   f.view({ isDraft: true });

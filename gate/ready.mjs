@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../board/config.mjs';
@@ -53,6 +54,39 @@ export function receiptProblems(text) {
   return problems;
 }
 
+const kickoffLine = (handoff, session, label) => {
+  const file = join(handoff, 'kickoffs', `${session}.md`);
+  return existsSync(file) ? readFileSync(file, 'utf8').match(new RegExp(`^- ${label}: \`([^\`]+)\``, 'm'))?.[1] ?? null : null;
+};
+
+const CRITERION = /(?<![\w.-])[A-Za-z0-9_.-]+-AC\d+\b/g;
+const sectionBody = (text, heading) => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && /^#{1,2} /.test(l));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n');
+};
+
+export function claimedCriteria(prBody, plan) {
+  const text = `${sectionBody(prBody ?? '', 'Verification')}\n${plan ? sectionBody(readFileSync(plan.file, 'utf8'), plan.id) : ''}`;
+  return [...new Set(text.match(CRITERION) ?? [])];
+}
+
+function criteriaProblems(top, conf, ids) {
+  if (!ids.length) return [];
+  const folder = conf['docs.verification'];
+  if (!folder) return [`the PR claims ${ids.join(', ')}, and docs.verification (the flow scripts' folder) is unset in .agents/project.yaml`];
+  const dir = mkdtempSync(join(tmpdir(), 'lc-ready-criteria-'));
+  const claimed = join(dir, 'claimed.md');
+  writeFileSync(claimed, ids.map((id) => `| ${id} |\n`).join(''));
+  const r = sh(join(KIT, 'bin/lc-criteria'), [claimed, join(top, folder)], top);
+  rmSync(dir, { recursive: true, force: true });
+  if (r.ok) return [];
+  const none = [...r.out.matchAll(/^no flow script names (\S+)$/gm)].map((m) => m[1]);
+  return [none.length ? `the PR claims ${none.join(', ')} (its Verification section or plan section), and no flow script under ${folder} names ${none.length > 1 ? 'them' : 'it'} (lc-criteria): add the script, or drop the claim` : `lc-criteria failed: ${r.err || r.out}`];
+}
+
 export function lanesListed(text) {
   const lines = text.split('\n');
   const start = lines.findIndex((l) => /^lanes:\s*(#.*)?$/.test(l));
@@ -80,7 +114,7 @@ function preconditions(top, conf, handoff, session) {
     if (pushed !== head) problems.push(`origin/${branch} is ${pushed.slice(0, 12)}, HEAD is ${head.slice(0, 12)}: push first`);
   }
   if (!sh('git', ['fetch', '-q', 'origin', stage], top).ok) problems.push(`origin has no stage branch ${stage}`);
-  const view = sh('gh', ['pr', 'view', '--json', 'number,isDraft,state,baseRefName,headRefOid'], top);
+  const view = sh('gh', ['pr', 'view', '--json', 'number,isDraft,state,baseRefName,headRefOid,body'], top);
   let pr = null;
   try {
     pr = view.ok ? JSON.parse(view.out) : null;
@@ -94,6 +128,10 @@ function preconditions(top, conf, handoff, session) {
     if (pr.baseRefName !== stage) problems.push(`PR #${pr.number} goes into ${pr.baseRefName}, not the stage branch ${stage}: gh pr edit ${pr.number} --base ${stage}`);
     if (pr.headRefOid !== head) problems.push(`PR #${pr.number}'s head is ${String(pr.headRefOid).slice(0, 12)}, HEAD is ${head.slice(0, 12)}`);
   }
+  const pointer = kickoffLine(handoff, session, 'Plan section');
+  const hash = pointer?.lastIndexOf('#') ?? -1;
+  const plan = hash > 0 && existsSync(pointer.slice(0, hash)) ? { file: pointer.slice(0, hash), id: pointer.slice(hash + 1) } : null;
+  problems.push(...criteriaProblems(top, conf, claimedCriteria(pr?.body, plan)));
   const design = join(handoff, 'designs', `${session}.md`);
   if (!existsSync(design)) problems.push(`no design receipt ${design}`);
   else for (const p of receiptProblems(readFileSync(design, 'utf8'))) problems.push(`design receipt ${design}: ${p}`);
