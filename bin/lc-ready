@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Report code-ready from the PR owner's worktree. A clean pushed branch behind stage.branch is first
 # updated on the host (gh pr update-branch, a merge). Refuses unless the tree is clean, the head pushed,
-# the PR open, ready and into stage.branch, the merge-ready report and the design receipt complete, the
-# receipt's code names in the candidate, and each criterion the PR claims named by a flow script; then
+# the PR open, ready and into stage.branch, the design receipt complete, and each criterion the PR
+# claims named by a flow script; then
 # walks the ready gate and, once its command steps pass, tells the lead, logs and notes the board. It
 # asks for no lane: the gate's run lane does (gate/ready.mjs).
 # Usage: LC_SESSION=<owner session> lc-ready
