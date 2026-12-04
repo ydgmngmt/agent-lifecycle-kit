@@ -88,7 +88,11 @@ if (cmd === 'request') {
   if (mine == null && !st.queue.some((q) => q.who === who)) {
     mine = st.queue.length ? null : await firstHealthy();
     if (mine != null) st.held[mine] = { who, since: now() };
-    else st.queue.push({ who, since: now() });
+    else {
+      const gate = (w) => w.startsWith('gate-');
+      const at = gate(who) ? st.queue.findIndex((q) => !gate(q.who)) : -1;
+      st.queue.splice(at < 0 ? st.queue.length : at, 0, { who, since: now() });
+    }
   }
   save();
   if (mine != null) {

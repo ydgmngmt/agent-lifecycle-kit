@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stack lanes for sessions: one holder per lane, granted first come, first served (lane/lane.mjs).
+# Stack lanes for sessions: one holder per lane, granted first come, first served, except that a gate
+# session (gate-*, a ready gate's run lane) queues ahead of every other session (lane/lane.mjs).
 #   lc-lane request <who>   prints "lane <n>" (exit 0), or the place in the queue and why no lane is free (exit 3)
 #   lc-lane release <who>   frees <who>'s lane or queue place; the next in line gets a free healthy lane and is told
 #   lc-lane status          each lane's holder, or why it cannot be granted, and the queue
