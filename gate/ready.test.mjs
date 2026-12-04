@@ -257,12 +257,3 @@ test('on the ready gate only sessions.lead records N/A or a carry: the owner is 
   const ok = f.hook(merge(`gh pr merge 7 --merge --match-head-commit ${head}`));
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
 });
-
-test("the audit lane asks that every receipt of the merge-ready report is checked, a numbered question lc-gate reads", () => {
-  const qs = questions(readFileSync(join(KIT, 'templates/review/audit-lane.md'), 'utf8'));
-  const q = qs.find((x) => /merge-ready report/.test(x));
-  assert.ok(q, qs.join('\n'));
-  assert.match(q, /skills\/lifecycle\/report\.md/);
-  assert.match(q, /each claim's command or file shows it/);
-  assert.match(q, /an unchecked or false receipt is P2/);
-});

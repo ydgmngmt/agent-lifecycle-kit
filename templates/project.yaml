@@ -151,7 +151,7 @@ lanes:
 browser: <the browser test tool the flow scripts use, or none (no UI)>
 machine: <limits on heavy commands, if any>
 
-handoff_dir: <directory for plans/, kickoffs/, reports/, trails/, logs/, owner-reads/>
+handoff_dir: <directory for plans/, kickoffs/, trails/, logs/, owner-reads/>
 
 board:                                    # lc-board: the owner's page (kit board/)
   port: 4777
