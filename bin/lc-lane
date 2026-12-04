@@ -25,7 +25,7 @@ dir=${handoff:-$root/.agents}/lanes
 mkdir -p "$dir"
 tells=$(mktemp)
 trap 'rm -f "$tells"' EXIT
-LC_LANE_DIR=$dir LC_LANE_LIST=$(lc_get "$root" lanes.list) LC_LANE_PORTS=$(lc_get "$root" lanes.ports) LC_LANE_TELLS=$tells \
+LC_LANE_DIR=$dir LC_LANE_LIST=$(lc_get "$root" lanes.list) LC_LANE_PORTS=$(lc_get "$root" lanes.ports) LC_LANE_TELLS=$tells LC_LANE_LEAD=$(lc_get "$root" sessions.lead) \
   flock "$dir/lock" node "$(dirname "$here")/lane/lane.mjs" "$@"
 code=$?
 while IFS=$'\t' read -r who msg; do

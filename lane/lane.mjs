@@ -94,6 +94,11 @@ async function settle() {
   return granted;
 }
 const tell = ([l, w]) => appendFileSync(process.env.LC_LANE_TELLS, `${w}\tlane ${l} is yours; lc-lane release ${w} when done\n`);
+const tellLead = (w) => {
+  const refused = lanes.filter((l) => !st.held[l] && reasons[l]);
+  if (!refused.length || !process.env.LC_LANE_LEAD || process.env.LC_LANE_LEAD === w) return;
+  appendFileSync(process.env.LC_LANE_TELLS, `${process.env.LC_LANE_LEAD}\t${w} waits for a lane while ${refused.map((l) => `lane ${l} is free but refused: ${reasons[l]}`).join('; ')}\n`);
+};
 const whyNone = () => {
   for (const l of lanes) console.log(st.held[l] ? `lane ${l} held by ${st.held[l].who}` : `lane ${l} refused: ${reasons[l]}`);
 };
@@ -118,6 +123,7 @@ if (cmd === 'request') {
   }
   console.log(place(who));
   if (Object.keys(reasons).length) whyNone();
+  tellLead(who);
   process.exit(3);
 } else if (cmd === 'release') {
   const l = laneOf(who);
@@ -136,6 +142,12 @@ if (cmd === 'request') {
   }
   if (st.queue.length) whyNone();
 } else if (cmd === 'status') {
+  const granted = await settle();
+  save();
+  for (const g of granted) {
+    console.log(`lane ${g[0]} granted to ${g[1]}, next in line`);
+    tell(g);
+  }
   for (const l of lanes) {
     const h = st.held[l];
     const why = h ? null : await health(l);
