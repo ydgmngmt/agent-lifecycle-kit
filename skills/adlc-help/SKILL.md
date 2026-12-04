@@ -54,7 +54,7 @@ On request, outside the phase order: `architecture-audit` → `create-benchmark-
 | Build or fix one pull request myself | `/agent-lifecycle-kit:adlc-mode` | a kickoff, or the goal in one line |
 | Start a PR owner session | `lc-kickoff <name> <plan>#<pr id>`, then `lc-spawn <name> <worktree> <kickoff file>` | the plan section |
 | Report code-ready, start the swarm | `lc-ready` | a ready PR into the stage branch, the design receipt |
-| Take or free a stack lane | `lc-lane request <me>`, `lc-lane release <me>`, `lc-lane status` | `lanes.list`, `lanes.ports` |
+| Take or free a stack lane | `lc-lane request`, `lc-lane release`, `lc-lane status` (for the session they run in) | `lanes.list`, `lanes.ports` |
 | Read what was told to the lead | `lc-tell inbox [--wait]` | |
 | Talk to a session | `lc-tell <session\|lead> "<line>"`; watch them with `lc-view`; stop with `lc-close` | |
 | Park and resume a waiting session | `lc-park <name> --resume "<point>"`, `lc-park resume <name>` | |

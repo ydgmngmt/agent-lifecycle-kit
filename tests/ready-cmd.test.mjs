@@ -26,8 +26,6 @@ function receipt(base, drop = [], extra = '') {
   const leaf = join(base, 'leaf.md');
   writeFileSync(leaf, 'a principle\n');
   const body = {
-    'Architect output': 'One store, one writer.',
-    'Owner module': 'src/store.ts',
     'Rejected alternatives': '| A second store | two writers |',
     'Principle leaves read': `- ${leaf}: one writer`,
     Statechart: 'n/a: no concurrent state',
@@ -57,7 +55,7 @@ git checkout -q -b feat && echo a > a.txt && git add a.txt && git commit -qm wor
   const fake = join(base, 'bin');
   mkdirSync(fake);
   const logger = (name, extra = '') => writeFileSync(join(fake, name), `#!/bin/sh\necho "${name} $*" >> "${fake}/calls"\n${extra}exit 0\n`, { mode: 0o755 });
-  logger('gh', `case "$*" in *"pr view"*) cat "${fake}/view.json" ;; *"pr comment"*) echo https://example.invalid/pull/7#c ;; esac\n`);
+  logger('gh', `case "$*" in *"pr view"*) cat "${fake}/view.json" ;; *"pr comment"*) echo https://example.invalid/pull/7#c ;; *"pr update-branch"*) sh "${fake}/update.sh" ;; esac\n`);
   logger('tmux', 'case "$1" in new-window|new-session) echo @9 ;; capture-pane) echo working ;; esac\n');
   for (const n of ['lc-tell', 'lc-log', 'lc-board', 'lc-lane']) logger(n);
   const view = (more = {}) => writeFileSync(join(fake, 'view.json'), JSON.stringify({ number: 7, isDraft: false, state: 'OPEN', baseRefName: 'stage/s1', headRefOid: sh('git rev-parse HEAD'), ...more }));
@@ -113,6 +111,46 @@ test('a Deslop or No-comments entry that reads TODO, TBD, to do or pending, or n
   }
 });
 
+test('4 Dec: a PR whose Verification section or plan section claims a criterion no flow script names is refused', () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.agents/project.yaml'), `${readFileSync(join(f.repo, '.agents/project.yaml'), 'utf8')}docs:\n  verification: flows/\n`);
+  f.sh('mkdir -p flows && echo "// decides s1-AC1" > flows/order.flow.ts && git add -A && git commit -qm flows && git push -q origin feat');
+  f.view({ body: '## Why\n\nOrders.\n\n## Verification\n\n- flows/order.flow.ts decides s1-AC1 and s1-AC2\n' });
+  const r = f.ready();
+  refused(r, /the PR claims s1-AC2 \(its Verification section or plan section\), and no flow script under flows\/ names it \(lc-criteria\)/);
+  assert.doesNotMatch(r.stderr, /s1-AC1/);
+  const plan = join(f.base, 'handoff/plans/s1.md');
+  mkdirSync(join(f.base, 'handoff/plans'), { recursive: true });
+  writeFileSync(plan, '# Stage 1\n\n## pr-1\n\nOrders. Moves s1-AC1, s1-AC3.\n\n## pr-2\n\nMoves s1-AC9.\n');
+  mkdirSync(join(f.base, 'handoff/kickoffs'), { recursive: true });
+  writeFileSync(join(f.base, 'handoff/kickoffs/owner-1.md'), `# Orders\n\n- Plan section: \`${plan}#pr-1\`. Read it first\n`);
+  f.view({ body: '## Verification\n\n- s1-AC1\n' });
+  refused(f.ready(), /the PR claims s1-AC3 \(/);
+  writeFileSync(plan, '# Stage 1\n\n## pr-1\n\nMoves s1-AC1.\n\n## pr-2\n\nMoves s1-AC9.\n');
+  const ok = f.ready();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
+test('4 Dec: a PR behind its stage branch is updated with gh pr update-branch, a merge, and the lane records carry to the new head', () => {
+  const f = fixture();
+  const old = f.sh('git rev-parse HEAD');
+  const clone = join(f.base, 'host');
+  f.sh(`git clone -q ${f.base}/origin.git ${clone} && cd ${clone} && git config user.name t && git config user.email t@t && git checkout -q stage/s1 && echo s > s.txt && git add s.txt && git commit -qm sibling && git push -q origin stage/s1`);
+  writeFileSync(join(f.base, 'bin/update.sh'), `cd ${clone} && git fetch -q origin && git checkout -q feat && git merge -q --no-edit origin/stage/s1 && git push -q origin feat\nprintf '{"number":7,"isDraft":false,"state":"OPEN","baseRefName":"stage/s1","headRefOid":"%s"}' "$(git rev-parse HEAD)" > ${f.base}/bin/view.json\n`);
+  mkdirSync(join(f.gate, 'records'), { recursive: true });
+  writeFileSync(join(f.gate, 'records/run-lane.json'), JSON.stringify({ step: 'run-lane', status: 'pass', sha: old, evidence: '/e', by: 'gate-feat-run-lane', at: new Date().toISOString(), reason: '', spawned: true }));
+  const r = f.ready({ LC_READY_POLL: '0' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(f.calls(), /^gh pr update-branch 7$/m);
+  assert.match(r.stdout, /feat is behind stage\/s1: gh pr update-branch 7 merges it in/);
+  const head = f.sh('git rev-parse HEAD');
+  assert.notEqual(head, old);
+  assert.equal(f.sh('git rev-parse HEAD^1'), old);
+  assert.match(r.stdout, /run-lane\s+session\s+PASS, by gate-feat-run-lane/);
+  assert.doesNotMatch(r.stdout, /started session gate-feat-run-lane/);
+  assert.deepEqual(f.tells(), [`lc-tell lead owner-1: code-ready PR #7 at ${head.slice(0, 12)}; ready gate started`]);
+});
+
 test('3 Dec: a draft PR is refused', () => {
   const f = fixture();
   f.view({ isDraft: true });
@@ -153,7 +191,7 @@ test('a profile FAIL exits 1 with the log path and tells nobody', () => {
   assert.doesNotMatch(f.calls(), /^lc-(log|board|lane) /m);
 });
 
-test('the right path walks the gate, tells the lead, logs, notes the board and asks for a lane once; a rerun tells nobody', () => {
+test('the right path walks the gate, tells the lead, logs and notes the board once; a rerun tells nobody', () => {
   const f = fixture({ lanes: '[1, 2]' });
   const head = f.sh('git rev-parse HEAD').slice(0, 12);
   const r = f.ready();
@@ -162,7 +200,6 @@ test('the right path walks the gate, tells the lead, logs, notes the board and a
   assert.deepEqual(f.tells(), [`lc-tell lead owner-1: code-ready PR #7 at ${head}; ready gate started`]);
   assert.match(f.calls(), new RegExp(`^lc-log owner-1: code-ready PR #7 at ${head}; ready gate started$`, 'm'));
   assert.match(f.calls(), new RegExp(`^lc-board session owner-1 code-ready #7 ${head}$`, 'm'));
-  assert.match(f.calls(), /^lc-lane request owner-1$/m);
   assert.equal(JSON.parse(readFileSync(join(f.gate, 'gate.json'), 'utf8')).owner, 'owner-1');
   const before = f.calls();
   const again = f.ready();
@@ -171,26 +208,20 @@ test('the right path walks the gate, tells the lead, logs, notes the board and a
   assert.equal(f.calls().slice(before.length).match(/^lc-(tell|log|board|lane) /gm), null);
 });
 
-test('a queued lane request (lc-lane exit 3) counts as done: its queue line is printed and a rerun asks for no lane', () => {
-  const f = fixture({ lanes: '[1]' });
-  writeFileSync(join(f.base, 'bin/lc-lane'), `#!/bin/sh\necho "lc-lane $*" >> "${f.base}/bin/calls"\necho "queued: place 1 of 1"\nexit 3\n`, { mode: 0o755 });
+test('4 Dec: lc-ready never asks for a lane for the owner session, lanes listed or not', () => {
+  const f = fixture({ lanes: '[1, 2]' });
   const r = f.ready();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^queued: place 1 of 1$/m);
-  assert.doesNotMatch(r.stdout, /lc-lane request failed/);
-  assert.match(r.stdout, /tell, log, board, lane done/);
-  const before = f.calls();
-  assert.equal(f.ready().status, 0);
-  assert.doesNotMatch(f.calls().slice(before.length), /^lc-lane /m);
+  assert.match(r.stdout, /tell, log, board done/);
+  assert.doesNotMatch(f.calls(), /^lc-lane /m);
 });
 
-test('no lanes listed: no lane request; a failed tell is printed, not fatal, and the next lc-ready tries it again', () => {
+test('a failed tell is printed, not fatal, and the next lc-ready tries it again', () => {
   const f = fixture();
   writeFileSync(join(f.base, 'bin/lc-tell'), '#!/bin/sh\necho "no window lead" >&2\nexit 1\n', { mode: 0o755 });
   const r = f.ready();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /lc-tell lead failed, the next lc-ready tries again: no window lead/);
-  assert.doesNotMatch(f.calls(), /^lc-lane /m);
   writeFileSync(join(f.base, 'bin/lc-tell'), `#!/bin/sh\necho "lc-tell $*" >> "${f.base}/bin/calls"\n`, { mode: 0o755 });
   const before = f.calls();
   assert.equal(f.ready().status, 0);

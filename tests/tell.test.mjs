@@ -18,7 +18,7 @@ function fixture(yaml = 'sessions:\n  lead: orch\n') {
   writeFileSync(join(fake, 'tmux'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >>"${fake}/calls"
 case "$1" in
-  list-windows) cat "${fake}/windows" 2>/dev/null ;;
+  list-windows) if [ "$2" = -a ]; then cat "${fake}/all" "${fake}/windows" 2>/dev/null; else cat "${fake}/windows" 2>/dev/null; fi ;;
   capture-pane) cat "${fake}/pane" 2>/dev/null ;;
   send-keys) [ "$4" = Escape ] && [ -f "${fake}/escaped" ] && cp "${fake}/escaped" "${fake}/pane" ;;
 esac
@@ -30,6 +30,7 @@ exit 0
     env,
     tell: (...args) => spawnSync(TELL, args, { cwd: repo, encoding: 'utf8', env }),
     windows: (t) => writeFileSync(join(fake, 'windows'), t),
+    others: (t) => writeFileSync(join(fake, 'all'), t),
     pane: (t) => writeFileSync(join(fake, 'pane'), t),
     escaped: (t) => writeFileSync(join(fake, 'escaped'), t),
     calls: () => (existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : ''),
@@ -64,6 +65,19 @@ test('a tell to the lead over text the owner left in its input is kept in the in
   assert.match(r.stdout, /kept in the lead's inbox/);
   assert.doesNotMatch(f.calls(), /send-keys/);
   assert.match(f.tell('inbox').stdout, /from impl: answer/);
+});
+
+test('4 Dec: a window in another tmux session is found and told', () => {
+  const f = fixture();
+  f.windows('@4\timpl\n');
+  f.others('@7\tkit-speed\n');
+  f.pane(box(prompt('')));
+  const r = f.tell('kit-speed', 'merge done');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(f.calls(), /^send-keys -t @7 -l from impl: merge done$/m);
+  const none = f.tell('nobody', 'hi');
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /no window nobody in tmux session agents or any other/);
 });
 
 test('with no sessions.lead a tell to the lead is still logged to the inbox', () => {

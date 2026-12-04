@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-# Stack lanes for sessions: one holder per lane, granted first come, first served (lane/lane.mjs).
-#   lc-lane request <who>   prints "lane <n>" (exit 0), or the place in the queue and why no lane is free (exit 3)
-#   lc-lane release <who>   frees <who>'s lane or queue place; the next in line gets a free healthy lane and is told
+# Stack lanes for sessions: one holder per lane, granted first come, first served, except that a gate
+# session (gate-*, a ready gate's run lane) queues ahead of every other session (lane/lane.mjs).
+#   lc-lane request         for this session (LC_SESSION): prints "lane <n>" (exit 0), or the place in the queue
+#                           and why no lane is free (exit 3)
+#   lc-lane release [<who>] frees the lane or queue place of <who>, else of this session; the next in line gets a
+#                           free healthy lane and is told
 #   lc-lane status          each lane's holder, or why it cannot be granted, and the queue
 # Lanes are lanes.list of .agents/project.yaml; lanes.ports names each lane's ports ("5{lane}432 3{lane}000").
 # A lane is granted only when each of its ports binds on 0.0.0.0 and lies outside the ranges the OS reserves
 # (netsh.exe, when on PATH). State: <handoff_dir>/lanes/state.json, changed only under <handoff_dir>/lanes/lock.
 set -uo pipefail
-case "${1:-}" in request|release) [[ $# -eq 2 && -n $2 ]] ;; status) [[ $# -eq 1 ]] ;; *) false ;; esac ||
-  { echo 'usage: lc-lane request|release <who> | lc-lane status' >&2; exit 2; }
+case "${1:-}" in request|status) [[ $# -eq 1 ]] ;; release) [[ $# -eq 1 || ( $# -eq 2 && -n $2 ) ]] ;; *) false ;; esac ||
+  { echo 'usage: lc-lane request | lc-lane release [<who>] | lc-lane status' >&2; exit 2; }
+if [[ $1 != status && $# -eq 1 ]]; then
+  [[ -n ${LC_SESSION:-} ]] || { echo "lc-lane: LC_SESSION is unset: run lc-lane $1 in the session it is for" >&2; exit 2; }
+  set -- "$1" "$LC_SESSION"
+fi
 here=$(dirname "$(readlink -f "$0")")
 . "$here/lc-lib.sh"
 root=$(timeout 10 git rev-parse --show-toplevel 2>/dev/null || pwd)

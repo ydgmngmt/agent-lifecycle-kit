@@ -101,6 +101,18 @@ The kit is rebuilt on pstack. Read the [README](../README.md) and the `lifecycle
 - **Corrections become checks:** a failed verdict or a stage-exit finding is fixed and made impossible in the same pull request (pstack's correct), and the agent instruction file gets a rule table. Copy the `no-comments` and `no-comments-hash` starter rules from `templates/rules.yaml`, run `lc-rules baseline`, and add a burn-down pull request to each stage's plan.
 - **More verification:** checklist items 10b (TLA+ models and Lean proofs) and 10c (property-based UI tests, run by `verify:acceptance` and `verify:nightly`). Pull requests link their artifacts under `## Verification`.
 
+## From 2.1 to 2.2
+
+Fewer gate rounds and lane waits: what went wrong by hand is deleted where it can be, and refused or done by a tool where it cannot.
+
+- **No merge-ready report:** `skills/lifecycle/report.md` and the kickoff's report file are gone; the PR body's `## Verification` names each check and its result. Recopy `templates/review/audit-lane.md`: its report question is gone.
+- **Shorter design receipt:** no `## Architect output` or `## Owner module`; the receipt keeps the design choices, and the audit lane checks those.
+- **Claimed criteria need flow scripts:** the `<stage>-AC<n>` ids in the PR body's `## Verification` and in the plan section go through `lc-criteria` against `docs.verification`; set that key when PRs claim criteria.
+- **Behind the stage branch:** run `lc-ready` again. It merges the stage branch in with `gh pr update-branch`, waits for `ci.required_checks` at the new head, and the lane records carry across that merge alone.
+- **Sessions and lanes:** `lc-lane request` takes no name (it is the calling session's) and `lc-lane release` defaults to it; recopy `templates/review/run-lane.md`. A new head closes the lane sessions of the old one; `lc-close` releases a session's lane; `lc-ready` no longer requests a lane for the owner; gate sessions queue ahead of owner sessions; a walk no longer closes a `--rerun` session as finished.
+- **Run lane only where a stack shows something:** set `paths.stack` and add `if stack` to `run-lane` in `gate_ready` (as in `templates/project.yaml`); a docs or config PR gets the runner's N/A.
+- **`lc-tell`** finds a window in any tmux session.
+
 ## From 2.0.3 to 2.1
 
 The steps sessions forgot are now done or refused by tools. Run `./install.sh` again: it links every `bin/lc-*`.

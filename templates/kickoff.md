@@ -11,7 +11,7 @@ Use the `adlc-mode` skill ({{kit}}/skills/adlc-mode/SKILL.md). You are the PR ow
 - Bar: the plan section's boxes checked and the ready gate's verdict PASS at your head. Nothing above it
 - Code-ready: report it with `lc-ready`, nothing else
 - Merge, on a PASS verdict: `{{merge}}`
-- Report: `{{handoff}}/reports/{{name}}.md` (the kit's `skills/lifecycle/report.md`); trail: `{{handoff}}/trails/{{name}}.tsv`
+- Trail: `{{handoff}}/trails/{{name}}.tsv`. Merge-ready: the PR body's Verification section names each check run and its result; tell the lead in one line
 - A correction's rule goes in the rule table of `{{agents}}`
 - Questions for the owner go through the lead (`{{lead}}`): `lc-tell lead`
 {{rigor}}

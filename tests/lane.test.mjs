@@ -32,9 +32,9 @@ exit 0
   const env = { ...process.env, PATH: `${fake}:${process.env.PATH}`, LC_TMUX_SESSION: '', LC_SESSION: 'orch' };
   return {
     repo,
-    lane: (...args) => spawnSync(LANE, args, { cwd: repo, encoding: 'utf8', env }),
-    async: (...args) => new Promise((ok) => {
-      const p = spawn(LANE, args, { cwd: repo, env });
+    lane: (op, who, more = {}) => spawnSync(LANE, op === 'request' ? [op] : [op, who].filter(Boolean), { cwd: repo, encoding: 'utf8', env: { ...env, ...(op === 'request' ? { LC_SESSION: who } : {}), ...more } }),
+    async: (op, who) => new Promise((ok) => {
+      const p = spawn(LANE, [op], { cwd: repo, env: { ...env, LC_SESSION: who } });
       let out = '';
       p.stdout.on('data', (d) => (out += d));
       p.on('close', (status) => ok({ status, stdout: out }));
@@ -98,6 +98,26 @@ test('a lane with a port in use is skipped with the reason; the next transition 
   }
 });
 
+test('4 Dec: a gate run lane queues ahead of owner sessions and gets the next free lane; gate lanes keep their order', () => {
+  const f = fixture('  list: [1]\n');
+  assert.equal(f.lane('request', 'owner-1').status, 0);
+  for (const w of ['owner-2', 'owner-3', 'gate-a-run-lane', 'owner-4', 'gate-b-run-lane']) assert.equal(f.lane('request', w).status, 3);
+  assert.deepEqual(f.state().queue.map((q) => q.who), ['gate-a-run-lane', 'gate-b-run-lane', 'owner-2', 'owner-3', 'owner-4']);
+  const r = f.lane('release', 'owner-1');
+  assert.match(r.stdout, /lane 1 granted to gate-a-run-lane, next in line/);
+});
+
+test('4 Dec: lc-lane request takes no name: it is always the calling session\'s; release defaults to it', () => {
+  const f = fixture('  list: [1]\n');
+  const named = spawnSync(LANE, ['request', 'owner-1'], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, LC_SESSION: 'gate-feat-run-lane' } });
+  assert.equal(named.status, 2);
+  assert.match(named.stderr, /usage: lc-lane request \|/);
+  assert.equal(f.lane('request', 'gate-feat-run-lane').stdout, 'lane 1\n');
+  assert.deepEqual(Object.values(f.state().held).map((h) => h.who), ['gate-feat-run-lane']);
+  assert.match(f.lane('release', '', { LC_SESSION: 'gate-feat-run-lane' }).stdout, /lane 1 released by gate-feat-run-lane/);
+  assert.match(spawnSync(LANE, ['request'], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, LC_SESSION: '' } }).stderr, /LC_SESSION is unset/);
+});
+
 test('concurrent requests for one lane: one holder, the rest queued in distinct places', async () => {
   const f = fixture('  list: [1]\n');
   const rs = await Promise.all(['a', 'b', 'c', 'd'].map((w) => f.async('request', w)));
@@ -110,7 +130,7 @@ test('concurrent requests for one lane: one holder, the rest queued in distinct 
 
 test('the statechart invariants hold over a random run of requests and releases', () => {
   const f = fixture('  list: [1, 2, 3]\n');
-  const who = ['a', 'b', 'c', 'd', 'e'];
+  const who = ['a', 'b', 'c', 'gate-d-run-lane', 'gate-e-run-lane'];
   let seed = 7;
   const rand = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648) % n);
   for (let i = 0; i < 30; i++) {
@@ -124,6 +144,7 @@ test('the statechart invariants hold over a random run of requests and releases'
     assert.equal(new Set(holders).size, holders.length, 'a session holds at most one lane');
     assert.equal(new Set(queued).size, queued.length, 'one queue entry per requester');
     assert.ok(!holders.some((h) => queued.includes(h)), 'nobody is both a holder and queued');
+    assert.ok(!queued.some((q, i) => q.startsWith('gate-') && queued.slice(0, i).some((p) => !p.startsWith('gate-'))), 'no owner queued ahead of a gate session');
     if (queued.length) assert.equal(Object.keys(s.held).length, 3, 'queued only while no free healthy lane exists');
     if (op === 'request') assert.equal(r.status, holders.includes(w) ? 0 : 3);
     const freed = Object.keys(before.held).find((l) => before.held[l].who === w);

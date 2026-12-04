@@ -35,7 +35,10 @@
 // ready is gate_ready, judged on a pull request into a stage branch (a PR's exit: the profile stamp and
 // the swarm's lanes). gate_pr_mode and gate_ready_mode are off, observe or enforce.
 // A ready record holds at its exact commit; a session step's also at a commit whose patch against its
-// merge-base with the PR's base branch has the same git patch-id --stable (a pure rebase; readyCurrent).
+// merge-base with the PR's base branch has the same git patch-id --stable (a pure rebase), or when every
+// commit between is a merge of the PR's base branch with no hand-resolved line (prCurrent's rule; readyCurrent).
+// A new candidate closes each session step's live session bound to an earlier head whose record would not
+// hold; a live session started after its step's record (a --rerun) is waited for, not closed.
 // The ready gate's verdict, FAIL once a step fails at the candidate, else PASS (PASS+NOTES with a P3
 // row in a lane's findings) once every step holds, is written to verdicts/<sha>.json, posted once with
 // gh pr comment, told to gate.json's owner (--owner, else the first walker's LC_SESSION) and lc-logged.
@@ -302,7 +305,16 @@ export function readyCurrent(repo, head, baseBranch) {
     }
     return memo.get(c);
   };
-  return (sha, step) => sha === head || (step?.kind === 'session' && Boolean(ref) && patchId(head) !== null && patchId(sha) === patchId(head));
+  const merges = ref && prCurrent(repo, head, { main: ref });
+  const mergedOnly = (sha) => {
+    try {
+      return merges(sha);
+    } catch (err) {
+      if (err instanceof GateError) return false;
+      throw err;
+    }
+  };
+  return (sha, step) => sha === head || (step?.kind === 'session' && Boolean(ref) && ((patchId(head) !== null && patchId(sha) === patchId(head)) || mergedOnly(sha)));
 }
 
 // --- state -------------------------------------------------------------------------------------
@@ -648,6 +660,12 @@ async function walk(repo, [gate, idArg], flags) {
     const holds = had.filter((s) => current(g.records[s.id].sha, s)).map((s) => s.id);
     const not = had.filter((s) => !holds.includes(s.id)).map((s) => s.id);
     console.log(`new candidate ${sha.slice(0, 12)} (was ${g.state.candidate.slice(0, 12)}): ${holds.length ? `records that hold: ${holds.join(', ')}` : 'no record holds'}; ${not.length ? `that do not: ${not.join(', ')} (each reruns, or the lead carries it with lc-gate record … --carry --reason)` : 'none that does not'}`);
+    for (const s of g.steps.filter((x) => x.kind === 'session' && !current(g.state.candidate, x))) {
+      const name = sessionName({ id }, s);
+      if (existsSync(join(g.dir, 'briefs', `${s.id}-${sha.slice(0, 12)}.md`)) || !liveWindow(g.cfg, name)) continue;
+      closeWindow(g.cfg, name);
+      console.log(`closed ${name}, a session for the earlier head ${g.state.candidate.slice(0, 12)}, and released its lane or queue place`);
+    }
   }
   const owner = GATES[gate].verdict ? ownerOf(g.state, flags) : null;
   writeJson(join(g.dir, 'gate.json'), { gate, id, candidate: sha, base, ...(branch ? { baseBranch: branch } : {}), ...(owner ? { owner } : {}) });
@@ -698,7 +716,12 @@ async function walk(repo, [gate, idArg], flags) {
       rmSync(brief, { force: true });
       rmSync(`${brief}.restarted`, { force: true });
     }
-    if (r && s.kind === 'session' && liveWindow(g.cfg, sessionName(ctx, s))) {
+    const started = join(g.dir, 'briefs', `${s.id}-${sha.slice(0, 12)}.md`);
+    if (r && s.kind === 'session' && existsSync(started) && statSync(started).mtimeMs > Date.parse(r.at) && liveWindow(g.cfg, sessionName(ctx, s))) {
+      r = null;
+      ctx.inflight = true;
+      say(ctx, s, `session ${sessionName(ctx, s)} started after this step's ${label(g.records[s.id])} (a rerun) is running; waiting for its record`);
+    } else if (r && s.kind === 'session' && liveWindow(g.cfg, sessionName(ctx, s))) {
       closeWindow(g.cfg, sessionName(ctx, s));
       say(ctx, s, `${label(r)}, by ${r.by}; closed its window ${sessionName(ctx, s)}`);
     } else if (r && !((s.kind === 'checks' || (s.kind === 'command' && !ctx.again)) && r.status === 'fail' && !waits)) say(ctx, s, `${label(r)}, by ${r.by}${r.reason ? ` (${r.reason})` : ''}`);

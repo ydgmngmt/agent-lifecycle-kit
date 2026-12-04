@@ -50,6 +50,7 @@ printf '%s\\n' "$*" >> "${fake}/tmux.log"
 case "$1" in
   new-window|new-session) echo @9 ;;
   capture-pane) echo working ;;
+  list-windows) cat "${fake}/windows" 2>/dev/null ;;
 esac
 exit 0
 `, { mode: 0o755 });
@@ -168,6 +169,68 @@ test('a pure rebase carries the lane records (same patch-id) but not the profile
   assert.match(changed.stderr, /audit-lane: recorded for/);
 });
 
+test('4 Dec: a merge of the stage branch alone carries the lane records even when a sibling changed lines beside the PR\'s; a commit of its own beside the merge carries none', () => {
+  const f = fixture(READY);
+  f.sh('git checkout -q stage/s1 && seq 1 10 > n.txt && git add n.txt && git commit -qm ten && git checkout -q feat && git merge -q --no-edit stage/s1 && sed -i s/^5$/five/ n.txt && git commit -qam five');
+  f.record('run-lane', 'pass');
+  f.record('audit-lane', 'pass');
+  writeFileSync(join(f.dir, 'gate.json'), JSON.stringify({ gate: 'ready', id: 'feat', candidate: f.sh('git rev-parse HEAD'), baseBranch: 'stage/s1' }));
+  f.sh('git checkout -q stage/s1 && sed -i s/^3$/three/ n.txt && git commit -qam three && git checkout -q feat && git merge -q --no-edit stage/s1');
+  const merged = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.equal(merged.status, 1);
+  assert.match(merged.stderr, /profile: missing/);
+  assert.doesNotMatch(merged.stderr, /lane/, merged.stderr);
+  f.sh('echo own > own.txt && git add own.txt && git commit -qm own');
+  const own = f.lc({}, 'check', 'ready', 'feat', '--candidate', 'HEAD');
+  assert.match(own.stderr, /run-lane: recorded for/);
+  assert.match(own.stderr, /audit-lane: recorded for/);
+});
+
+test('4 Dec: a new head closes the run lane still running for the earlier head and releases its queue place', () => {
+  const f = fixture(`${READY}lanes:\n  list: [1]\n`);
+  const lane = (op, who) => spawnSync(join(KIT, 'bin/lc-lane'), [op], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, PATH: `${f.fake}:${process.env.PATH}`, LC_SESSION: who } });
+  const first = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(first.stdout, /started session gate-feat-run-lane/, first.stdout + first.stderr);
+  writeFileSync(join(f.fake, 'windows'), '@9\tgate-feat-run-lane\n@8\tgate-feat-audit-lane\n');
+  assert.equal(lane('request', 'owner-2').status, 0);
+  assert.equal(lane('request', 'gate-feat-run-lane').status, 3);
+  f.sh('echo b > a.txt && git commit -qam fix');
+  const next = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(next.stdout, /closed gate-feat-run-lane, a session for the earlier head [0-9a-f]{12}/, next.stdout + next.stderr);
+  assert.match(readFileSync(join(f.fake, 'tmux.log'), 'utf8'), /^kill-window -t @9$/m);
+  assert.deepEqual(JSON.parse(readFileSync(join(f.repo, 'state/lanes/state.json'), 'utf8')).queue, []);
+});
+
+test('4 Dec: a walk after --rerun audit-lane leaves the rerun session running while the old FAIL is the record', () => {
+  const f = fixture(READY);
+  f.record('profile', 'pass');
+  f.record('run-lane', 'pass');
+  f.record('audit-lane', 'fail');
+  const rerun = f.lc({ LC_SESSION: 'lead-1' }, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD', '--rerun', 'audit-lane');
+  assert.match(rerun.stdout, /started session gate-feat-audit-lane/, rerun.stdout + rerun.stderr);
+  writeFileSync(join(f.fake, 'windows'), '@9\tgate-feat-audit-lane\n');
+  const again = f.lc({ LC_SESSION: 'owner-1' }, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(again.stdout, /session gate-feat-audit-lane started after this step's FAIL \(a rerun\) is running; waiting for its record/, again.stdout + again.stderr);
+  assert.doesNotMatch(readFileSync(join(f.fake, 'tmux.log'), 'utf8'), /kill-window/);
+  const findings = join(f.dir, 'findings/audit-lane.md');
+  writeFileSync(findings, '| Q1 | Is it right? | yes | a.txt:1 | sound |\n');
+  const rec = f.lc({ LC_GATE_STEP: 'ready/feat/audit-lane', LC_SESSION: 'gate-feat-audit-lane' }, 'record', 'ready', 'feat', 'audit-lane', 'pass', '--evidence', findings, '--candidate', 'HEAD');
+  assert.equal(rec.status, 0, rec.stderr);
+  const done = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(done.stdout, /audit-lane\s+session\s+PASS, by gate-feat-audit-lane; closed its window/, done.stdout);
+});
+
+test('4 Dec: the template\'s run lane is N/A, by the runner, for a diff outside paths.stack; the audit lane still runs', () => {
+  const tpl = readFileSync(join(KIT, 'templates/project.yaml'), 'utf8');
+  const line = tpl.match(/^  run-lane: .*$/m)[0].replace(/\s+#.*$/, '').replace('docs/review/run-lane.md', 'q.md').replace('after profile,rules', 'after profile');
+  assert.match(line, / if stack /);
+  const f = fixture(READY.replace(/^  run-lane: .*$/m, line).replace('gate_ready:', 'paths:\n  stack: src/**\ngate_ready:'));
+  const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(r.stdout, /run-lane\s+session\s+N\/A \(no file changed between [0-9a-f]{12} and [0-9a-f]{12} matches paths\.stack\)/, r.stdout + r.stderr);
+  assert.match(r.stdout, /started session gate-feat-audit-lane/);
+  assert.doesNotMatch(r.stdout, /started session gate-feat-run-lane/);
+});
+
 test('a session step runs on its on <model>/<effort>; on is refused on other kinds, and profiles.<name> must be set', () => {
   const f = fixture('handoff_dir: $STATE\ngate_ready:\n  run-lane: session q.md on sonnet/medium\n');
   const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
@@ -204,13 +267,4 @@ test('on the ready gate only sessions.lead records N/A or a carry: the owner is 
   assert.equal(held.status, 0, held.stderr);
   const ok = f.hook(merge(`gh pr merge 7 --merge --match-head-commit ${head}`));
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-});
-
-test("the audit lane asks that every receipt of the merge-ready report is checked, a numbered question lc-gate reads", () => {
-  const qs = questions(readFileSync(join(KIT, 'templates/review/audit-lane.md'), 'utf8'));
-  const q = qs.find((x) => /merge-ready report/.test(x));
-  assert.ok(q, qs.join('\n'));
-  assert.match(q, /skills\/lifecycle\/report\.md/);
-  assert.match(q, /each claim's command or file shows it/);
-  assert.match(q, /an unchecked or false receipt is P2/);
 });

@@ -81,4 +81,4 @@ Say plainly which part the host enforces (required checks on the stage branch an
 | Board | `board` | none |
 | "ADLC help": which skill or command, when, from where | `adlc-help` | none |
 
-`lc-pstack path` prints `<pstack>`. Most pstack skills load only by reading their file, as `adlc-mode` says. Shared: [finding.md](finding.md) (the finding format and dispositions), [report.md](report.md) (an owner session's merge-ready report).
+`lc-pstack path` prints `<pstack>`. Most pstack skills load only by reading their file, as `adlc-mode` says. Shared: [finding.md](finding.md) (the finding format and dispositions).

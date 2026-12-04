@@ -10,8 +10,6 @@ const STAMP = /^<!-- lc-kickoff sha256:([0-9a-f]{64}) -->$/;
 const RIGOR = 'rigor: critical';
 
 export const RECEIPT = [
-  { name: 'Architect output' },
-  { name: 'Owner module' },
   { name: 'Rejected alternatives' },
   { name: 'Principle leaves read', paths: true },
   { name: 'Statechart', na: true },
@@ -98,7 +96,7 @@ export function kickoff(argv, cwd = process.cwd()) {
     stage_branch: conf['stage.branch'],
     design: join(handoff, 'designs', `${args.name}.md`),
     receipt: receiptRule(),
-    lane: `\`lc-lane request ${args.name}\` before a stack comes up, \`lc-lane release ${args.name}\` after`,
+    lane: '`lc-lane request` before a stack comes up, `lc-lane release` after',
     merge: conf['merge.pr'],
     handoff,
     agents: conf['docs.agents'] || 'AGENTS.md',

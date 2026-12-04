@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../board/config.mjs';
 import { RECEIPT } from '../kickoff/kickoff.mjs';
-import { KIT, gateDir, parseSteps, readRecords, writeJson } from './gate.mjs';
+import { KIT, gateDir, hostChecks, parseSteps, readRecords, writeJson } from './gate.mjs';
 
 class Refusal extends Error {}
 const refuse = (msg) => { throw new Refusal(msg); };
@@ -53,18 +54,80 @@ export function receiptProblems(text) {
   return problems;
 }
 
-export function lanesListed(text) {
+const kickoffLine = (handoff, session, label) => {
+  const file = join(handoff, 'kickoffs', `${session}.md`);
+  return existsSync(file) ? readFileSync(file, 'utf8').match(new RegExp(`^- ${label}: \`([^\`]+)\``, 'm'))?.[1] ?? null : null;
+};
+
+const CRITERION = /(?<![\w.-])[A-Za-z0-9_.-]+-AC\d+\b/g;
+const sectionBody = (text, heading) => {
   const lines = text.split('\n');
-  const start = lines.findIndex((l) => /^lanes:\s*(#.*)?$/.test(l));
-  if (start < 0) return false;
-  for (let i = start + 1; i < lines.length && !/^\S/.test(lines[i]); i++) {
-    const m = lines[i].match(/^(\s+)list:\s*(.*?)\s*(#.*)?$/);
-    if (!m) continue;
-    if (m[2]) return m[2].replace(/^\[|\]$/g, '').trim() !== '';
-    const next = lines[i + 1] ?? '';
-    return /^\s+- \S/.test(next) && next.match(/^\s*/)[0].length > m[1].length;
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && /^#{1,2} /.test(l));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n');
+};
+
+export function claimedCriteria(prBody, plan) {
+  const text = `${sectionBody(prBody ?? '', 'Verification')}\n${plan ? sectionBody(readFileSync(plan.file, 'utf8'), plan.id) : ''}`;
+  return [...new Set(text.match(CRITERION) ?? [])];
+}
+
+function criteriaProblems(top, conf, ids) {
+  if (!ids.length) return [];
+  const folder = conf['docs.verification'];
+  if (!folder) return [`the PR claims ${ids.join(', ')}, and docs.verification (the flow scripts' folder) is unset in .agents/project.yaml`];
+  const dir = mkdtempSync(join(tmpdir(), 'lc-ready-criteria-'));
+  const claimed = join(dir, 'claimed.md');
+  writeFileSync(claimed, ids.map((id) => `| ${id} |\n`).join(''));
+  const r = sh(join(KIT, 'bin/lc-criteria'), [claimed, join(top, folder)], top);
+  rmSync(dir, { recursive: true, force: true });
+  if (r.ok) return [];
+  const none = [...r.out.matchAll(/^no flow script names (\S+)$/gm)].map((m) => m[1]);
+  return [none.length ? `the PR claims ${none.join(', ')} (its Verification section or plan section), and no flow script under ${folder} names ${none.length > 1 ? 'them' : 'it'} (lc-criteria): add the script, or drop the claim` : `lc-criteria failed: ${r.err || r.out}`];
+}
+
+const pause = (s) => spawnSync('sleep', [String(s)]);
+
+function updateBehind(top, cfg) {
+  const stage = cfg.conf['stage.branch'];
+  const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD'], top).out;
+  const head = sh('git', ['rev-parse', 'HEAD'], top).out;
+  if (!branch || branch === 'HEAD' || sh('git', ['status', '--porcelain'], top).out) return;
+  if (!sh('git', ['fetch', '-q', 'origin', branch, stage], top).ok) return;
+  if (sh('git', ['rev-parse', `refs/remotes/origin/${branch}`], top).out !== head) return;
+  if (sh('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${stage}`, head], top).status !== 1) return;
+  const view = sh('gh', ['pr', 'view', '--json', 'number,state'], top);
+  let pr = null;
+  try {
+    pr = view.ok ? JSON.parse(view.out) : null;
+  } catch {
+    pr = null;
   }
-  return false;
+  if (!pr?.number || pr.state !== 'OPEN') return;
+  const byHand = `merge it by hand (git merge origin/${stage}, never a rebase), push, and run lc-ready again; nothing was run or told`;
+  console.log(`${branch} is behind ${stage}: gh pr update-branch ${pr.number} merges it in (never a rebase)`);
+  const u = sh('gh', ['pr', 'update-branch', String(pr.number)], top);
+  if (!u.ok) refuse(`lc-ready: GitHub would not merge ${stage} into ${branch} (${u.err || u.out || `exit ${u.status}`}); ${byHand}`);
+  let now = head;
+  for (let i = 0; i < 20 && now === head; i++) {
+    if (i) pause(Number(process.env.LC_READY_POLL ?? 3));
+    sh('git', ['fetch', '-q', 'origin', branch], top);
+    now = sh('git', ['rev-parse', `refs/remotes/origin/${branch}`], top).out;
+  }
+  if (now === head) refuse(`lc-ready: updated ${branch} on the host, but origin/${branch} is still ${head.slice(0, 12)}; run lc-ready again`);
+  if (!sh('git', ['merge', '--ff-only', '-q', `refs/remotes/origin/${branch}`], top).ok) refuse(`lc-ready: origin/${branch} ${now.slice(0, 12)} does not fast-forward ${branch}; ${byHand}`);
+  console.log(`updated ${branch} from ${stage}: head ${now.slice(0, 12)}; lane records carry across a merge of ${stage} alone`);
+  if (!cfg.conf['ci.required_checks']) return;
+  const until = Date.now() + Number(process.env.LC_READY_CHECKS_WAIT ?? 1800) * 1000;
+  let r = hostChecks(cfg, now);
+  while (r.wait && Date.now() < until) {
+    pause(Number(process.env.LC_READY_POLL ?? 15));
+    r = hostChecks(cfg, now);
+  }
+  if (r.wait) refuse(`lc-ready: ${r.wait}, still after LC_READY_CHECKS_WAIT; run lc-ready again once they finish; nothing was told`);
+  if (r.status === 'fail') refuse(`lc-ready: the checks failed at ${now.slice(0, 12)} after the update (${r.reason}) ${r.evidence}; nothing was told`);
+  console.log(`checks passed at ${now.slice(0, 12)}`);
 }
 
 function preconditions(top, conf, handoff, session) {
@@ -80,7 +143,7 @@ function preconditions(top, conf, handoff, session) {
     if (pushed !== head) problems.push(`origin/${branch} is ${pushed.slice(0, 12)}, HEAD is ${head.slice(0, 12)}: push first`);
   }
   if (!sh('git', ['fetch', '-q', 'origin', stage], top).ok) problems.push(`origin has no stage branch ${stage}`);
-  const view = sh('gh', ['pr', 'view', '--json', 'number,isDraft,state,baseRefName,headRefOid'], top);
+  const view = sh('gh', ['pr', 'view', '--json', 'number,isDraft,state,baseRefName,headRefOid,body'], top);
   let pr = null;
   try {
     pr = view.ok ? JSON.parse(view.out) : null;
@@ -94,6 +157,10 @@ function preconditions(top, conf, handoff, session) {
     if (pr.baseRefName !== stage) problems.push(`PR #${pr.number} goes into ${pr.baseRefName}, not the stage branch ${stage}: gh pr edit ${pr.number} --base ${stage}`);
     if (pr.headRefOid !== head) problems.push(`PR #${pr.number}'s head is ${String(pr.headRefOid).slice(0, 12)}, HEAD is ${head.slice(0, 12)}`);
   }
+  const pointer = kickoffLine(handoff, session, 'Plan section');
+  const hash = pointer?.lastIndexOf('#') ?? -1;
+  const plan = hash > 0 && existsSync(pointer.slice(0, hash)) ? { file: pointer.slice(0, hash), id: pointer.slice(hash + 1) } : null;
+  problems.push(...criteriaProblems(top, conf, claimedCriteria(pr?.body, plan)));
   const design = join(handoff, 'designs', `${session}.md`);
   if (!existsSync(design)) problems.push(`no design receipt ${design}`);
   else for (const p of receiptProblems(readFileSync(design, 'utf8'))) problems.push(`design receipt ${design}: ${p}`);
@@ -109,6 +176,7 @@ export function ready(cwd = process.cwd()) {
   if (!cfg.conf['stage.branch']) refuse(`lc-ready: no stage.branch in ${top}/.agents/project.yaml`);
   if (!cfg.handoffDir) refuse(`lc-ready: no handoff_dir in ${top}/.agents/project.yaml`);
   const handoff = isAbsolute(cfg.handoffDir) ? cfg.handoffDir : join(top, cfg.handoffDir);
+  updateBehind(top, cfg);
   const { branch, head, pr } = preconditions(top, cfg.conf, handoff, session);
   const sha12 = head.slice(0, 12);
   const dir = gateDir({ ...cfg, handoffDir: handoff }, 'ready', branch);
@@ -128,12 +196,10 @@ export function ready(cwd = process.cwd()) {
   const marker = join(dir, 'code-ready', `${head}.json`);
   const done = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')).done : [];
   const line = `${session}: code-ready PR #${pr.number} at ${sha12}; ready gate started`;
-  const lanes = existsSync(join(top, '.agents/project.yaml')) && lanesListed(readFileSync(join(top, '.agents/project.yaml'), 'utf8'));
   const notes = [
     ['tell', 'lc-tell', ['lead', line]],
     ['log', 'lc-log', [line]],
     ['board', 'lc-board', ['session', session, `code-ready #${pr.number} ${sha12}`]],
-    ...(lanes ? [['lane', 'lc-lane', ['request', session]]] : []),
   ];
   const env = { ...process.env, PATH: `${process.env.PATH}:${join(KIT, 'bin')}` };
   const now = [...done];
@@ -141,7 +207,6 @@ export function ready(cwd = process.cwd()) {
     if (done.includes(key)) continue;
     const r = sh(cmd, args, top, env);
     if (r.missing) console.log(`${cmd} is missing`);
-    else if (key === 'lane' && r.status === 3) console.log(r.out);
     else if (!r.ok) {
       console.log(`${cmd} ${args[0]} failed, the next lc-ready tries again: ${r.err || r.out || `exit ${r.status}`}`);
       continue;

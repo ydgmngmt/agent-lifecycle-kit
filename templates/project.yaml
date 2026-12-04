@@ -108,6 +108,7 @@ paths:                                    # globs separated by spaces; ** spans 
   sensitive: <globs of the sensitive code paths: a brief touching them is proposed as rigor: critical>
   mechanism: <globs where a new mechanism can land, e.g. apps/** packages/** tools/** **/package.json>
   formal: <globs of the formal models and proofs and the code they map to, or delete the key>
+  stack: <globs whose change a running stack can show, e.g. apps/** packages/** e2e/**; a diff outside them (docs, config) gets N/A for the run lane>
 
 # No step here is the author's own word: each record comes from the runner, the host or a separate
 # session. `if code` makes a docs-only pull
@@ -128,7 +129,7 @@ gate_ready_mode: enforce
 gate_ready:
   profile: command profiles.pr                                                      # lc-ready's stamp: the pr profile at the head
   rules: command lc-rules check --base $LC_GATE_BASE
-  run-lane: session docs/review/run-lane.md on sonnet/medium after profile,rules   # the swarm's run lane, on the swarm workers model
+  run-lane: session docs/review/run-lane.md if stack on sonnet/medium after profile,rules   # the swarm's run lane, on the swarm workers model; N/A for a docs or config diff
   audit-lane: session docs/review/audit-lane.md on opus/high after profile,rules   # the swarm's audit lane, one step above the build
 
 merge:
@@ -151,7 +152,7 @@ lanes:
 browser: <the browser test tool the flow scripts use, or none (no UI)>
 machine: <limits on heavy commands, if any>
 
-handoff_dir: <directory for plans/, kickoffs/, reports/, trails/, logs/, owner-reads/>
+handoff_dir: <directory for plans/, kickoffs/, trails/, logs/, owner-reads/>
 
 board:                                    # lc-board: the owner's page (kit board/)
   port: 4777
