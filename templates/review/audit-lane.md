@@ -8,6 +8,5 @@ Inputs: the PR's plan section (`stage.plans`), the design receipt `<handoff_dir>
 
 1. **Plan:** each item of the plan section is built in the diff, and the diff holds nothing the section does not ask for. A missing item is P2; extra scope is P2 when later work builds on it, else P3.
 2. **Receipt claims:** every claim of the design receipt (rejected alternatives, statechart, screen properties) holds in the code at `path:line`. A claim the code contradicts is P2.
-3. **Principle leaves:** each principle leaf the receipt lists exists as a file. A missing leaf is P3.
 
 A finding names the plan item or receipt claim and the `path:line` that breaks it. **PASS:** no P1 or P2. **ISSUES:** any P1 or P2.

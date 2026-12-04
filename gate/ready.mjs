@@ -239,7 +239,7 @@ export function ready(cwd = process.cwd()) {
     now.push(key);
   }
   writeJson(marker, { head, done: now });
-  console.log(done.length === notes.length ? `code-ready at ${sha12} was already told; the gate walked again` : `code-ready PR #${pr.number} at ${sha12}: ${now.filter((k) => !done.includes(k)).join(', ') || 'nothing'} done`);
+  console.log(done.length === notes.length ? `code-ready at ${sha12} was already told; the gate walked again` : `code-ready PR #${pr.number} at ${sha12}: ${now.filter((k) => !done.includes(k)).join(', ') || 'nothing'} done (wait for verdict via lc-tell; do not poll lc-gate status)`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

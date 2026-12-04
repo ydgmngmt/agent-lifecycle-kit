@@ -127,7 +127,7 @@ gate_pr:
 # `on <model>/<effort>` sets a session step's model; `profiles.<name>` runs that profile.
 gate_ready_mode: enforce
 gate_ready:
-  profile: command profiles.pr                                                      # lc-ready's stamp: the pr profile at the head
+  profile: command profiles.pr if code                                              # lc-ready's stamp: the pr profile at the head (N/A for docs-only)
   rules: command lc-rules check --base $LC_GATE_BASE
   run-lane: session docs/review/run-lane.md if stack on sonnet/medium after profile,rules   # the swarm's run lane, on the swarm workers model; N/A for a docs or config diff
   audit-lane: session docs/review/audit-lane.md on opus/high after profile,rules   # the swarm's audit lane, one step above the build
