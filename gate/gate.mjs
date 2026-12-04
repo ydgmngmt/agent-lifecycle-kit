@@ -713,7 +713,12 @@ async function walk(repo, [gate, idArg], flags) {
       rmSync(brief, { force: true });
       rmSync(`${brief}.restarted`, { force: true });
     }
-    if (r && s.kind === 'session' && liveWindow(g.cfg, sessionName(ctx, s))) {
+    const started = join(g.dir, 'briefs', `${s.id}-${sha.slice(0, 12)}.md`);
+    if (r && s.kind === 'session' && existsSync(started) && statSync(started).mtimeMs > Date.parse(r.at) && liveWindow(g.cfg, sessionName(ctx, s))) {
+      r = null;
+      ctx.inflight = true;
+      say(ctx, s, `session ${sessionName(ctx, s)} started after this step's ${label(g.records[s.id])} (a rerun) is running; waiting for its record`);
+    } else if (r && s.kind === 'session' && liveWindow(g.cfg, sessionName(ctx, s))) {
       closeWindow(g.cfg, sessionName(ctx, s));
       say(ctx, s, `${label(r)}, by ${r.by}; closed its window ${sessionName(ctx, s)}`);
     } else if (r && !((s.kind === 'checks' || (s.kind === 'command' && !ctx.again)) && r.status === 'fail' && !waits)) say(ctx, s, `${label(r)}, by ${r.by}${r.reason ? ` (${r.reason})` : ''}`);

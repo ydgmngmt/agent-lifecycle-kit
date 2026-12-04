@@ -201,6 +201,25 @@ test('4 Dec: a new head closes the run lane still running for the earlier head a
   assert.deepEqual(JSON.parse(readFileSync(join(f.repo, 'state/lanes/state.json'), 'utf8')).queue, []);
 });
 
+test('4 Dec: a walk after --rerun audit-lane leaves the rerun session running while the old FAIL is the record', () => {
+  const f = fixture(READY);
+  f.record('profile', 'pass');
+  f.record('run-lane', 'pass');
+  f.record('audit-lane', 'fail');
+  const rerun = f.lc({ LC_SESSION: 'lead-1' }, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD', '--rerun', 'audit-lane');
+  assert.match(rerun.stdout, /started session gate-feat-audit-lane/, rerun.stdout + rerun.stderr);
+  writeFileSync(join(f.fake, 'windows'), '@9\tgate-feat-audit-lane\n');
+  const again = f.lc({ LC_SESSION: 'owner-1' }, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(again.stdout, /session gate-feat-audit-lane started after this step's FAIL \(a rerun\) is running; waiting for its record/, again.stdout + again.stderr);
+  assert.doesNotMatch(readFileSync(join(f.fake, 'tmux.log'), 'utf8'), /kill-window/);
+  const findings = join(f.dir, 'findings/audit-lane.md');
+  writeFileSync(findings, '| Q1 | Is it right? | yes | a.txt:1 | sound |\n');
+  const rec = f.lc({ LC_GATE_STEP: 'ready/feat/audit-lane', LC_SESSION: 'gate-feat-audit-lane' }, 'record', 'ready', 'feat', 'audit-lane', 'pass', '--evidence', findings, '--candidate', 'HEAD');
+  assert.equal(rec.status, 0, rec.stderr);
+  const done = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
+  assert.match(done.stdout, /audit-lane\s+session\s+PASS, by gate-feat-audit-lane; closed its window/, done.stdout);
+});
+
 test('a session step runs on its on <model>/<effort>; on is refused on other kinds, and profiles.<name> must be set', () => {
   const f = fixture('handoff_dir: $STATE\ngate_ready:\n  run-lane: session q.md on sonnet/medium\n');
   const r = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
