@@ -188,7 +188,7 @@ test('4 Dec: a merge of the stage branch alone carries the lane records even whe
 
 test('4 Dec: a new head closes the run lane still running for the earlier head and releases its queue place', () => {
   const f = fixture(`${READY}lanes:\n  list: [1]\n`);
-  const lane = (...a) => spawnSync(join(KIT, 'bin/lc-lane'), a, { cwd: f.repo, encoding: 'utf8', env: { ...process.env, PATH: `${f.fake}:${process.env.PATH}` } });
+  const lane = (op, who) => spawnSync(join(KIT, 'bin/lc-lane'), [op], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, PATH: `${f.fake}:${process.env.PATH}`, LC_SESSION: who } });
   const first = f.lc({}, 'run', 'ready', 'feat', '--base', 'stage/s1', '--candidate', 'HEAD');
   assert.match(first.stdout, /started session gate-feat-run-lane/, first.stdout + first.stderr);
   writeFileSync(join(f.fake, 'windows'), '@9\tgate-feat-run-lane\n@8\tgate-feat-audit-lane\n');

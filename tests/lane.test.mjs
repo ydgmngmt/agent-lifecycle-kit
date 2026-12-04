@@ -32,9 +32,9 @@ exit 0
   const env = { ...process.env, PATH: `${fake}:${process.env.PATH}`, LC_TMUX_SESSION: '', LC_SESSION: 'orch' };
   return {
     repo,
-    lane: (...args) => spawnSync(LANE, args, { cwd: repo, encoding: 'utf8', env }),
-    async: (...args) => new Promise((ok) => {
-      const p = spawn(LANE, args, { cwd: repo, env });
+    lane: (op, who, more = {}) => spawnSync(LANE, op === 'request' ? [op] : [op, who].filter(Boolean), { cwd: repo, encoding: 'utf8', env: { ...env, ...(op === 'request' ? { LC_SESSION: who } : {}), ...more } }),
+    async: (op, who) => new Promise((ok) => {
+      const p = spawn(LANE, [op], { cwd: repo, env: { ...env, LC_SESSION: who } });
       let out = '';
       p.stdout.on('data', (d) => (out += d));
       p.on('close', (status) => ok({ status, stdout: out }));
@@ -105,6 +105,17 @@ test('4 Dec: a gate run lane queues ahead of owner sessions and gets the next fr
   assert.deepEqual(f.state().queue.map((q) => q.who), ['gate-a-run-lane', 'gate-b-run-lane', 'owner-2', 'owner-3', 'owner-4']);
   const r = f.lane('release', 'owner-1');
   assert.match(r.stdout, /lane 1 granted to gate-a-run-lane, next in line/);
+});
+
+test('4 Dec: lc-lane request takes no name: it is always the calling session\'s; release defaults to it', () => {
+  const f = fixture('  list: [1]\n');
+  const named = spawnSync(LANE, ['request', 'owner-1'], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, LC_SESSION: 'gate-feat-run-lane' } });
+  assert.equal(named.status, 2);
+  assert.match(named.stderr, /usage: lc-lane request \|/);
+  assert.equal(f.lane('request', 'gate-feat-run-lane').stdout, 'lane 1\n');
+  assert.deepEqual(Object.values(f.state().held).map((h) => h.who), ['gate-feat-run-lane']);
+  assert.match(f.lane('release', '', { LC_SESSION: 'gate-feat-run-lane' }).stdout, /lane 1 released by gate-feat-run-lane/);
+  assert.match(spawnSync(LANE, ['request'], { cwd: f.repo, encoding: 'utf8', env: { ...process.env, LC_SESSION: '' } }).stderr, /LC_SESSION is unset/);
 });
 
 test('concurrent requests for one lane: one holder, the rest queued in distinct places', async () => {
